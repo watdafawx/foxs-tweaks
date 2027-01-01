@@ -11,7 +11,7 @@ files = ["structures/**", "mixin/StructureOverlap*", "dev/StructureOverlapCheck.
 
 # --- search, tooltips, small screens
 [searchAssistCheck]
-files = ["client/search/**", "mixin/EditBoxSearchAssistMixin.java", "mixin/WidgetDidYouMeanMixin.java"]
+files = ["TextMatch.java", "client/search/**", "mixin/EditBoxSearchAssistMixin.java", "mixin/WidgetDidYouMeanMixin.java"]
 variants = ["runSearchEmiCheck", "runSearchJeiCheck", "runSearchAe2Check"]
 [runSearchEmiCheck]
 files = []
@@ -156,7 +156,7 @@ files = ["client/compat/FtbMinimapArea.java"]
 
 # --- AE2 and other mods
 [tagBusCheck]
-files = ["client/tagbus/TagBus*", "client/compat/TagBus*", "mixin/ExtendedAeTagBusScreenMixin.java", "tag/**"]
+files = ["client/tagbus/TagBus*", "client/tagbus/TagUniverse.java", "client/compat/TagBus*", "mixin/ExtendedAeTagBusScreenMixin.java", "tag/**"]
 variants = ["tagBusEmiCheck"]
 [tagBusEmiCheck]
 files = []
@@ -302,7 +302,7 @@ files = []
 
 # --- holograms: the Creator. One 9000-line file, so by what the change is about.
 [hologramPickerCheck]
-files = ["client/HologramPicker*"]
+files = ["client/HologramPicker*", "client/HologramSearch.java"]
 [hologramCreatorCheck]
 files = ["client/HologramAssetScreen.java", "client/HologramEditorScale.java", "client/HologramCamera.java"]
 [hologramCreatorCheck.lines]

@@ -161,6 +161,7 @@ public final class LootPanel extends WorkbenchPanel {
 
         EditBox search = new KitEditBox(WorkbenchLook::theme, host.font(), left, top, leftW, 18, Component.literal("Search loot tables"));
         search.setMaxLength(100);
+        SearchWords.paged(search, "loot", () -> rows.stream().map(r -> LootModel.string(r, "id")).toList());
         search.setValue(query);
         search.setHint(Component.literal("search: cow, dungeon...").withStyle(ChatFormatting.DARK_GRAY));
         search.setResponder(v -> {
@@ -169,7 +170,6 @@ public final class LootPanel extends WorkbenchPanel {
                 queryTicks = 6;
             }
         });
-        SearchWords.paged(search, "loot", () -> rows.stream().map(r -> LootModel.string(r, "id")).toList());
         add("search", search);
 
         int x = rx;

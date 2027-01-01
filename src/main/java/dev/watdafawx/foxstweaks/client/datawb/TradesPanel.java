@@ -28,6 +28,7 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
+import dev.watdafawx.foxstweaks.TextMatch;
 
 /**
  * Villager and wandering trader trades. Three columns: the trade list's source (with search), that source's offers at
@@ -130,12 +131,12 @@ public final class TradesPanel extends WorkbenchPanel {
         discard = null;
         searchBox = host.add(new KitEditBox(WorkbenchLook::theme, host.font(), sx, top, sw, 16, Component.literal("Search trade sources")));
         searchBox.setHint(Component.literal("search...").withStyle(ChatFormatting.DARK_GRAY));
+        SearchWords.of(searchBox, () -> sourceList("").stream().flatMap(s -> Stream.of(s.name, s.id)).toList());
         searchBox.setValue(query);
         searchBox.setResponder(v -> {
             query = v;
             sourceScroll = 0;
         });
-        SearchWords.of(searchBox, () -> sourceList("").stream().flatMap(s -> Stream.of(s.name, s.id)).toList());
         initPools();
 
         if (sources == null && !sourcesPending)
@@ -472,10 +473,9 @@ public final class TradesPanel extends WorkbenchPanel {
 
         out.sort(Comparator.comparing((Source s) -> s.name.toLowerCase(Locale.ROOT)));
         out.add(0, new Source(WANDERER, "Wandering Trader", sum(sources.getAsJsonArray("wanderer"))));
-        String q = query.trim().toLowerCase(Locale.ROOT);
-
-        if (!q.isEmpty())
-            out.removeIf(s -> !s.name.toLowerCase(Locale.ROOT).contains(q) && !s.id.contains(q));
+        String[] words = TextMatch.words(query);
+        out.removeIf(s -> !TextMatch.matches(words, s.name, s.id));
+        TextMatch.sort(out, words, s -> s.name);
 
         return out;
     }

@@ -21,6 +21,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.fml.ModList;
 import org.lwjgl.glfw.GLFW;
+import dev.watdafawx.foxstweaks.TextMatch;
+import java.util.Arrays;
 
 /**
  * Every registered item as a searchable grid, pinned and recently picked ones on top. Click picks, right-click pins,
@@ -97,7 +99,8 @@ final class WorkbenchItemGrid extends AbstractWidget {
     }
 
     private void filter() {
-        String[] words = query.toLowerCase(Locale.ROOT).trim().split("\\s+");
+        String[] words = TextMatch.words(query);
+        String[] plain = Arrays.stream(words).filter(w -> !w.startsWith("@") && !w.startsWith("#")).toArray(String[]::new);
         List<Cell> out = new ArrayList<>();
 
         for (Cell c : all()) {
@@ -108,10 +111,10 @@ final class WorkbenchItemGrid extends AbstractWidget {
                     continue;
 
                 ok = switch (w.charAt(0)) {
-                    case '@' -> c.mod.contains(w.substring(1));
+                    case '@' -> TextMatch.fold(c.mod).contains(w.substring(1));
                     case '#' -> c.item.builtInRegistryHolder().tags()
-                            .anyMatch(t -> t.location().toString().contains(w.substring(1)));
-                    default -> c.text.contains(w) || c.id.contains(w);
+                            .anyMatch(t -> TextMatch.fold(t.location().toString()).contains(w.substring(1)));
+                    default -> TextMatch.matches(new String[] { w }, c.text, c.id);
                 };
 
                 if (!ok)
@@ -122,6 +125,7 @@ final class WorkbenchItemGrid extends AbstractWidget {
                 out.add(c);
         }
 
+        TextMatch.sort(out, plain, c -> c.stack.getHoverName().getString());
         results = out;
     }
 

@@ -32,6 +32,7 @@ import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.block.SaplingBlock;
 import net.neoforged.fml.ModList;
+import dev.watdafawx.foxstweaks.TextMatch;
 
 /**
  * The Market tab: puts items into Farming for Blockheads' Market. A market entry is a plain recipe of type
@@ -249,7 +250,7 @@ public final class MarketWorkbench {
     // ---- search ----
 
     private static String[] words(String query) {
-        return query == null || query.isBlank() ? new String[0] : query.toLowerCase(Locale.ROOT).trim().split("\\s+");
+        return TextMatch.words(query);
     }
 
     /** Every word must appear in the id or the item's name (a dedicated server has no mod lang, so mostly the id). */
@@ -258,7 +259,8 @@ public final class MarketWorkbench {
             return true;
 
         ResourceLocation key = BuiltInRegistries.ITEM.getKey(item);
-        String hay = (key + " " + key.getPath().replace('_', ' ') + " " + item.getDescription().getString()).toLowerCase(Locale.ROOT);
+        // Folded like the typed words, so a whole id with underscores still matches.
+        String hay = TextMatch.fold(key + " " + item.getDescription().getString());
 
         for (String w : words)
             if (!hay.contains(w))
@@ -304,7 +306,7 @@ public final class MarketWorkbench {
                 name = "";
             }
 
-            hay[i] = (key + " " + key.getPath().replace('_', ' ') + " " + name).toLowerCase(Locale.ROOT);
+            hay[i] = TextMatch.fold(key + " " + name);
         }
 
         indexItems = all;
@@ -318,15 +320,15 @@ public final class MarketWorkbench {
             return 0;
 
         String path = BuiltInRegistries.ITEM.getKey(item).getPath();
-        String joined = String.join("_", words);
+        String joined = String.join("_", words).replace(' ', '_');
 
-        if (path.equals(joined))
+        if (path.equals(joined) || TextMatch.rank(words, item.getDescription().getString()) == 0)
             return 0;
 
-        if (path.startsWith(words[0]))
+        if (path.startsWith(words[0].replace(' ', '_')))
             return 1;
 
-        if (path.contains(words[0]))
+        if (path.contains(words[0].replace(' ', '_')))
             return 2;
 
         return extra.contains(item) ? 3 : 4;

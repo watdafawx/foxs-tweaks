@@ -18,6 +18,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
+import dev.watdafawx.foxstweaks.TextMatch;
+import java.util.ArrayList;
 
 /**
  * What the HUD and the inventory panel leave out, chosen apart. Lists what is filtered or active now; typing searches
@@ -106,17 +108,20 @@ public class EffectsFilterScreen extends Screen {
 
     /** The list is made once per search, so a row does not jump away from under the mouse when its mode changes. */
     private void refresh() {
-        String typed = search.trim().toLowerCase(Locale.ROOT);
+        String[] words = TextMatch.words(search);
         var active = EffectsClient.tracker();
 
-        rows = BuiltInRegistries.MOB_EFFECT.holders()
+        var found = new ArrayList<>(BuiltInRegistries.MOB_EFFECT.holders()
                 .filter(h -> h.value().getCategory() != MobEffectCategory.HARMFUL)
                 .map(h -> new Row(h.key().location().toString(), h.value()))
-                .filter(r -> typed.isEmpty() ? side.mode(r.id) != EffectFilter.Mode.SHOW || active.get(r.id) != null
-                        : r.id.contains(typed) || r.effect.getDisplayName().getString().toLowerCase(Locale.ROOT).contains(typed))
+                .filter(r -> words.length == 0 ? side.mode(r.id) != EffectFilter.Mode.SHOW || active.get(r.id) != null
+                        // The name without spaces too, so "nightvision" finds Night Vision.
+                        : TextMatch.matches(words, r.id, r.effect.getDisplayName().getString(), r.effect.getDisplayName().getString().replace(" ", "")))
                 .sorted(Comparator.<Row>comparingInt(r -> side.mode(r.id) != EffectFilter.Mode.SHOW ? 0 : 1)
                         .thenComparing(r -> r.effect.getDisplayName().getString()))
-                .toList();
+                .toList());
+        TextMatch.sort(found, words, r -> r.effect.getDisplayName().getString());
+        rows = found;
         label();
     }
 

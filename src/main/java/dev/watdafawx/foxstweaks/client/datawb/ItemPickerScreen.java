@@ -26,6 +26,7 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import dev.watdafawx.foxstweaks.TextMatch;
 
 /**
  * Picks an item (or an item tag) for a recipe slot, with a count and, for outputs, a chance. Search matches every word
@@ -135,8 +136,10 @@ public final class ItemPickerScreen extends StudioScreen {
             if (w.startsWith("@") && w.length() > 1)
                 mod = w.substring(1);
             else
-                words.add(w);
+                words.add(TextMatch.fold(w));
         }
+
+        String[] typed = words.toArray(new String[0]);
 
         if (tags) {
             List<TagKey<Item>> out = new ArrayList<>();
@@ -145,10 +148,11 @@ public final class ItemPickerScreen extends StudioScreen {
                 String id = t.location().toString();
 
                 // Empty tags (creative tab markers and the like) fit nothing.
-                if ((m == null || t.location().getNamespace().startsWith(m)) && words.stream().allMatch(id::contains)
+                if ((m == null || t.location().getNamespace().startsWith(m)) && TextMatch.matches(typed, id)
                         && BuiltInRegistries.ITEM.getTag(t).map(HolderSet::size).orElse(0) > 0)
                     out.add(t);
             });
+            TextMatch.sort(out, typed, t -> t.location().getPath());
             tagList = out;
         }
         else {
@@ -164,9 +168,11 @@ public final class ItemPickerScreen extends StudioScreen {
                 if (mod != null && !BuiltInRegistries.ITEM.getKey(item).getNamespace().startsWith(mod))
                     continue;
 
-                if (words.stream().allMatch(text::contains))
+                if (TextMatch.matches(typed, text))
                     out.add(item);
             }
+
+            TextMatch.sort(out, typed, i -> i.getDescription().getString());
 
             items = out;
         }

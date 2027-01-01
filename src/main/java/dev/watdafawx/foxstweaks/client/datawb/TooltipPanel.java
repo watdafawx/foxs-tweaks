@@ -14,6 +14,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.*;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import dev.watdafawx.foxstweaks.TextMatch;
 
 public final class TooltipPanel extends WorkbenchPanel {
     private String key = "", text = "", hide = "", search = "", original = "";
@@ -37,7 +38,11 @@ public final class TooltipPanel extends WorkbenchPanel {
     private int captions() { return host.contentBottom() - host.contentTop() >= 160 ? 10 : 0; }
     private EditBox box(String label, String value, int x, int y, int w, java.util.function.Consumer<String> set) {
         var b = host.add(new KitEditBox(WorkbenchLook::theme, host.font(), x, y, w, 18, Component.literal(label)));
-        b.setMaxLength(4000); b.setValue(value); b.setResponder(set); b.setHint(Component.literal(label).withColor(WorkbenchUi.MUTED)); return b;
+        b.setMaxLength(4000);
+        // Registered before the first value, so a restored query is judged by the rule names.
+        if (label.equals("Search rules"))
+            SearchWords.of(b, () -> rules.stream().flatMap(r -> java.util.stream.Stream.of(name(r.key()), r.key())).toList());
+        b.setValue(value); b.setResponder(set); b.setHint(Component.literal(label).withColor(WorkbenchUi.MUTED)); return b;
     }
     @Override public void init() {
         if (Boolean.getBoolean("foxstweaks.tooltipCheck")) active = this;
@@ -48,8 +53,7 @@ public final class TooltipPanel extends WorkbenchPanel {
             if (!host.stack().isEmpty()) select(rules.stream().filter(r -> r.key().equals(BuiltInRegistries.ITEM.getKey(host.stack().getItem()).toString())).findFirst().orElse(new TooltipRules.Rule(BuiltInRegistries.ITEM.getKey(host.stack().getItem()).toString(), "", "", false, false, false)));
         });
         if (browser) {
-            SearchWords.of(box("Search rules", search, x, y + 22, w, s -> { search = s; scroll = 0; }),
-                    () -> rules.stream().flatMap(r -> java.util.stream.Stream.of(name(r.key()), r.key())).toList());
+            box("Search rules", search, x, y + 22, w, s -> { search = s; scroll = 0; });
         } else {
             box("Item id or #tag", key, x, y + 22, w, s -> key = s);
             int third = w / 3;
@@ -97,7 +101,10 @@ public final class TooltipPanel extends WorkbenchPanel {
         return "Tag: " + dev.watdafawx.foxstweaks.client.DataWorkbenchNames.words(id.substring(id.indexOf(':') + 1));
     }
     private List<TooltipRules.Rule> filtered() {
-        return rules.stream().filter(r -> (name(r.key()) + " " + r.key()).toLowerCase(Locale.ROOT).contains(search.toLowerCase(Locale.ROOT))).toList();
+        String[] words = TextMatch.words(search);
+        var out = new java.util.ArrayList<>(rules.stream().filter(r -> TextMatch.matches(words, name(r.key()), r.key())).toList());
+        TextMatch.sort(out, words, r -> name(r.key()));
+        return out;
     }
     private ItemStack sample() {
         if (!host.stack().isEmpty()) return host.stack();

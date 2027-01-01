@@ -31,6 +31,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import dev.watdafawx.foxstweaks.TextMatch;
 
 /**
  * Quick picker for holograms attached to the player or nearby in the world.
@@ -100,7 +101,7 @@ public final class HologramNearbyScreen extends Screen implements KitScaled {
             return List.of();
         UUID self = mc.player.getUUID();
         Vec3 eye = mc.player.getEyePosition();
-        String q = this.search == null ? "" : this.search.getValue().trim().toLowerCase(Locale.ROOT);
+        String[] words = TextMatch.words(this.search == null ? "" : this.search.getValue());
 
         List<Entry> out = new ArrayList<>();
         for (HologramSpec spec : HologramClient.specs()) {
@@ -109,12 +110,9 @@ public final class HologramNearbyScreen extends Screen implements KitScaled {
             double dist = box == null ? Double.POSITIVE_INFINITY : Math.sqrt(eye.distanceToSqr(box.getCenter()));
             if (!attachedSelf && !this.showAll && dist > NEARBY_RANGE)
                 continue;
-            if (!q.isEmpty()) {
-                String hay = (displayTitle(spec) + " " + spec.id() + " " + spec.primaryId() + " " + spec.ownerName()
-                        + (spec.attach() != null ? " " + spec.attach().playerName() : "")).toLowerCase(Locale.ROOT);
-                if (!hay.contains(q))
-                    continue;
-            }
+            if (words.length > 0 && !TextMatch.matches(words, displayTitle(spec), String.valueOf(spec.id()), String.valueOf(spec.primaryId()),
+                    String.valueOf(spec.ownerName()), spec.attach() != null ? String.valueOf(spec.attach().playerName()) : ""))
+                continue;
             out.add(new Entry(spec, attachedSelf, dist));
         }
 

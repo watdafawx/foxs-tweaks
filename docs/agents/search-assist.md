@@ -49,6 +49,14 @@ mods use `EditBox` near a "search" string (EMI, JEI, AE2/RS terminals, Create, P
   `searchAssistExtraBoxes` is `["MEStorageScreen"]`, matched against the screen's class chain (parents too). JEI's box shows the corrected
   filter text. An AE2 terminal with no network has zero results, so that check uses the repo search string instead.
 
+### Our own matching (`TextMatch`)
+
+Every search box of ours, client or server side, filters with `TextMatch.words` + `matches` and orders with `sort`/`rank`:
+every word in any order, `_` the same as a space, closest name first (sort **before** any cap). Use it for a new box
+too. Skipped-letter matching is only a fallback when that finds nothing (Attribute Dial, Iris settings).
+A box that takes a **value to save** (an id, a name) but whose text key says search/filter/find must be wrapped in
+`SearchAssist.entryBox`, or autocorrect rewrites what is saved.
+
 ### Right click clears (`EditBoxSearchAssistMixin#foxstweaks$rightClickClear`, `SearchAssist#clearsOnRightClick`)
 
 Right click on a search box empties it and focuses it (JEI/EMI behaviour). Only a plain vanilla `EditBox` qualifies (`getClass() == EditBox.class`): any subclass is another mod's own box and may use right click itself. The label or hint must say search/filter/find (so name new boxes that way), the skip list still applies, and it never throws (a responder failure leaves the click to the normal path). It does not depend on the autocomplete switch.

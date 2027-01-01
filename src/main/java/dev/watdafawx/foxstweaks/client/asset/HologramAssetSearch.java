@@ -36,6 +36,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import dev.watdafawx.foxstweaks.TextMatch;
 
 /**
  * Keyless public CDN asset lookup for the hologram asset screen:
@@ -249,23 +250,16 @@ public final class HologramAssetSearch {
         } catch (Exception ignored) {
         }
 
-        String q = query.toLowerCase(Locale.ROOT);
-        String[] terms = q.isEmpty() ? new String[0] : q.split("\\s+");
+        String[] words = TextMatch.words(query);
+        List<ModelEntry> found = new ArrayList<>();
+        for (ModelEntry e : all)
+            if (TextMatch.matches(words, e.searchHaystack))
+                found.add(e);
+        TextMatch.sort(found, words, e -> e.title);
+
         List<Result> out = new ArrayList<>();
-        for (ModelEntry e : all) {
-            boolean match = true;
-            for (String term : terms) {
-                if (!e.searchHaystack.contains(term)) {
-                    match = false;
-                    break;
-                }
-            }
-            if (match) {
-                out.add(new Result(e.id, e.title, e.subtitle, e.downloadUrl, e.thumbUrl, Kind.MODEL, e.polyHaven));
-                if (out.size() >= 36)
-                    break;
-            }
-        }
+        for (ModelEntry e : found.subList(0, Math.min(36, found.size())))
+            out.add(new Result(e.id, e.title, e.subtitle, e.downloadUrl, e.thumbUrl, Kind.MODEL, e.polyHaven));
         return out;
     }
 

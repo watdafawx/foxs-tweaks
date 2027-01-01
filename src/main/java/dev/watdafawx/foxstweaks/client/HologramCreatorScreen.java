@@ -52,6 +52,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.DoubleConsumer;
+import dev.watdafawx.foxstweaks.TextMatch;
 
 /**
  * The hologram editor ("Creator"): a parts list, a dock and a settings drawer over the live hologram.
@@ -2170,13 +2171,14 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
     private List<FxEntry> fxMatches() {
         String q = this.fxSearch == null ? "" : this.fxSearch.getValue().trim().toLowerCase(Locale.ROOT);
         List<FxEntry> out = new ArrayList<>();
+        String[] words = TextMatch.words(q);
         for (FxEntry e : FX_ENTRIES) {
             if (this.fxGroupFilter >= 0 && q.isEmpty() && e.group() != this.fxGroupFilter)
                 continue;
-            if (q.isEmpty() || (e.title() + " " + e.blurb() + " " + FX_GROUPS[e.group()] + " " + String.join(" ",
-                    HologramLens.styles(e.kind()))).toLowerCase(Locale.ROOT).contains(q))
+            if (TextMatch.matches(words, e.title(), e.blurb(), FX_GROUPS[e.group()], String.join(" ", HologramLens.styles(e.kind()))))
                 out.add(e);
         }
+        TextMatch.sort(out, words, FxEntry::title);
         return out;
     }
 
@@ -3985,9 +3987,11 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
         if (q.isEmpty())
             return all;
         List<String> out = new ArrayList<>();
+        String[] words = TextMatch.words(q);
         for (String name : all)
-            if (name.toLowerCase(Locale.ROOT).contains(q))
+            if (TextMatch.matches(words, name))
                 out.add(name);
+        TextMatch.sort(out, words, name -> name);
         return out;
     }
 
@@ -4079,15 +4083,18 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
             rows = fontRows(0, q, cat == null ? 0 : cat.size(), () -> {
                 List<String[]> out = new ArrayList<>();
                 String lq = q.toLowerCase(Locale.ROOT);
+                String[] words = TextMatch.words(q);
                 boolean exact = false;
                 if (cat != null)
                     for (HologramFonts.Catalog c : cat) {
-                        if (!lq.isEmpty() && !c.family().toLowerCase(Locale.ROOT).contains(lq))
+                        // The name without spaces too, so "opensans" finds Open Sans.
+                        if (!TextMatch.matches(words, c.family(), c.family().replace(" ", "")))
                             continue;
                         exact |= c.family().equalsIgnoreCase(q);
                         out.add(new String[] { "g:" + c.family(), c.family(), fallbackFor(c.category()),
                                 c.family() + " (" + c.category().toLowerCase(Locale.ROOT) + ", Google Fonts)" });
                     }
+                TextMatch.sort(out, words, row -> row[1]);
                 if (!q.isEmpty() && !exact && HologramFonts.validFamily(q))
                     out.add(0, new String[] { "g:" + q, "Use \"" + q + "\"", null,
                             "Use the Google font named exactly \"" + q + "\" (capitals matter)" });
@@ -4227,10 +4234,11 @@ public final class HologramCreatorScreen extends Screen implements KitScaled {
 
     private static List<String[]> filtered(List<String> names, String q, String prefix, String where) {
         List<String[]> out = new ArrayList<>();
-        String lq = q.toLowerCase(Locale.ROOT);
+        String[] words = TextMatch.words(q);
         for (String n : names)
-            if (lq.isEmpty() || n.toLowerCase(Locale.ROOT).contains(lq))
+            if (TextMatch.matches(words, n, n.replace(" ", "")))
                 out.add(new String[] { prefix + n, n, null, n + " (" + where + ")" });
+        TextMatch.sort(out, words, row -> row[1]);
         return out;
     }
 

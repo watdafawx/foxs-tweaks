@@ -289,13 +289,14 @@ public final class TagUniverse {
         String q = query.toLowerCase(Locale.ROOT);
         List<Word> out = new ArrayList<>();
 
-        if (q.contains(":")) {
-            for (Word w : withPrefix(q).values()) {
-                out.add(w);
+        int colon = q.indexOf(':');
 
-                if (out.size() >= limit * 8)
-                    break;
-            }
+        if (colon >= 0) {
+            String namespace = q.substring(0, colon + 1), rest = q.substring(colon + 1);
+
+            for (Word w : withPrefix(namespace).values())
+                if (w.id.startsWith(q) || (rest.length() >= 3 && path(w.id).contains(rest)))
+                    out.add(w);
         } else
             for (Word w : words.values())
                 if (path(w.id).startsWith(q) || (q.length() >= 3 && path(w.id).contains(q)))
@@ -306,7 +307,7 @@ public final class TagUniverse {
             if (a.isTag() != b.isTag())
                 return a.isTag() ? -1 : 1;
 
-            boolean pa = q.contains(":") || path(a.id).startsWith(q), pb = q.contains(":") || path(b.id).startsWith(q);
+            boolean pa = colon >= 0 ? a.id.startsWith(q) : path(a.id).startsWith(q), pb = colon >= 0 ? b.id.startsWith(q) : path(b.id).startsWith(q);
 
             if (pa != pb)
                 return pa ? -1 : 1;

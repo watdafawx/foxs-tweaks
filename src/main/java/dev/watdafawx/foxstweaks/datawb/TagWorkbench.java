@@ -32,6 +32,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.tags.TagKey;
+import dev.watdafawx.foxstweaks.TextMatch;
 
 /**
  * The Tags tab: an in-game tag editor whose point is to unify items from different mods under one tag (four coffee
@@ -337,7 +338,7 @@ public final class TagWorkbench {
     // ---- lists ----
 
     private static String[] words(String query) {
-        return query == null || query.isBlank() ? new String[0] : query.toLowerCase(Locale.ROOT).trim().split("\\s+");
+        return TextMatch.words(query);
     }
 
     /** {@code {kind: "tags", registry, rows: [{tag, count, ours, emptied}], total}}: every tag, ours first, capped. */
@@ -358,18 +359,13 @@ public final class TagWorkbench {
         List<Map.Entry<ResourceLocation, Integer>> rows = new ArrayList<>();
 
         for (var e : counts.entrySet()) {
-            String hay = (e.getKey() + " " + e.getKey().getPath().replaceAll("[_/]", " ")).toLowerCase(Locale.ROOT);
-            boolean all = true;
-
-            for (String w : words)
-                all &= hay.contains(w);
-
-            if (all)
+            if (TextMatch.matches(words, e.getKey().toString(), e.getKey().getPath().replace('/', ' ')))
                 rows.add(e);
         }
 
         rows.sort(Comparator.<Map.Entry<ResourceLocation, Integer>, Boolean>comparing(e -> !ours.containsKey(e.getKey()))
                 .thenComparing(e -> e.getKey().toString()));
+        TextMatch.sort(rows, words, e -> e.getKey().getPath().replace('/', ' '));
         JsonArray arr = new JsonArray();
 
         for (var e : rows) {

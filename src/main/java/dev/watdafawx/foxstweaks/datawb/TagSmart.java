@@ -21,6 +21,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
+import dev.watdafawx.foxstweaks.TextMatch;
 
 /**
  * The Tags tab's "smart" half: which tag the user most likely wants (so the box never has to be guessed), which of the
@@ -529,19 +530,20 @@ final class TagSmart {
         if (typed != null && typed.getPath().length() >= 2 && !tagSet.contains(typed)) {
             String needle = typed.toString();
             String needlePath = typed.getPath();
-            int added = 0;
+            String[] words = TextMatch.words(needle);
+            List<ResourceLocation> found = new ArrayList<>();
 
-            for (ResourceLocation t : allTags) {
-                if (added >= 3)
-                    break;
+            for (ResourceLocation t : allTags)
+                if (!noisy(t) && !emptied.contains(t) && (TextMatch.matches(words, t.toString()) || t.getPath().contains(needlePath)))
+                    found.add(t);
 
-                if (noisy(t) || emptied.contains(t) || !(t.toString().contains(needle) || t.getPath().contains(needlePath)))
-                    continue;
+            found.sort(Comparator.<ResourceLocation, Boolean>comparing(t -> !t.toString().startsWith(needle))
+                    .thenComparingInt(t -> t.toString().length()));
 
+            for (ResourceLocation t : found.subList(0, Math.min(3, found.size()))) {
                 Cand c = map.computeIfAbsent(t, Cand::new);
                 c.score += t.toString().startsWith(needle) ? 0.6 : 0.45;
                 c.reasons.add("matches what you typed");
-                added++;
             }
         }
 

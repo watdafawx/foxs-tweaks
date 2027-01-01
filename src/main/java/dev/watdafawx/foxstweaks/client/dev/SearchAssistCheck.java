@@ -6,6 +6,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+import dev.watdafawx.foxstweaks.TextMatch;
+import dev.watdafawx.foxstweaks.client.search.SearchAssist;
 import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitEditBox;
@@ -116,6 +118,19 @@ public final class SearchAssistCheck {
         name.setValue("ingto");
         check("non-search box untouched", "ingto".equals(last(heard)) && field(name, "foxstweaks$didYouMean") == null && field(name, "suggestion") == null,
                 "listener got " + last(heard));
+
+        heard.clear();
+        EditBox entry = SearchAssist.entryBox(box(mc, "Filter", heard));
+        entry.setValue("netherbrick");
+        check("an entry box is never corrected", "netherbrick".equals(last(heard)) && field(entry, "foxstweaks$didYouMean") == null, "listener got " + last(heard));
+
+        check("words in any order", TextMatch.matches(TextMatch.words("sword iron"), "Iron Sword"), "");
+        check("underscore is a space", TextMatch.matches(TextMatch.words("oak_stairs"), "Oak Stairs"), "");
+        check("namespace and path part", TextMatch.matches(TextMatch.words("c:iron"), "c:ingots/iron"), "");
+        check("every word needed", !TextMatch.matches(TextMatch.words("iron axe"), "Iron Sword"), "");
+        var names = new ArrayList<>(List.of("Dark Oak Stairs", "Oak Stairs Frame", "Oak Stairs"));
+        TextMatch.sort(names, TextMatch.words("oak stairs"), n -> n);
+        check("closest name first", names.equals(List.of("Oak Stairs", "Oak Stairs Frame", "Dark Oak Stairs")), names.toString());
 
         heard.clear();
         EditBox filter = box(mc, "Filter", heard);

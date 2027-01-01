@@ -44,6 +44,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import dev.watdafawx.foxstweaks.client.search.SearchAssist;
 
 /**
  * The filters of the magnet and the Magnetar, over two places. In the window: one row of filter slots with a badge for what
@@ -469,7 +470,7 @@ public final class FilterPanel {
         placeVerbs(f);
         scroll = Math.min(scroll, lastRow());
 
-        typed = new KitEditBox(theme, Minecraft.getInstance().font, px, y + typedAt, INNER - 17, 16, text("add_hint")).setPlaceholder(text("add_hint"));
+        typed = SearchAssist.entryBox(new KitEditBox(theme, Minecraft.getInstance().font, px, y + typedAt, INNER - 17, 16, text("add_hint")).setPlaceholder(text("add_hint")));
         typed.setMaxLength(128);
         typed.setValue(line);
         typed.setResponder(value -> line = value);
@@ -674,7 +675,7 @@ public final class FilterPanel {
         var pop = popover(index, text("conditions"), MENU, 0);
         Supplier<Rule> now = () -> index < rules().size() ? rules().get(index) : Rule.of("");
 
-        var name = new KitEditBox(theme, Minecraft.getInstance().font, 0, 0, MENU, 16, text("name")).setPlaceholder(text("name"));
+        var name = SearchAssist.entryBox(new KitEditBox(theme, Minecraft.getInstance().font, 0, 0, MENU, 16, text("name")).setPlaceholder(text("name")));
         name.setMaxLength(64);
         name.setValue(now.get().name());
         name.setResponder(value -> narrow(index, r -> r.named(value)));

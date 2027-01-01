@@ -44,6 +44,8 @@ import net.minecraft.world.level.storage.loot.LootTable;
 import net.minecraft.world.level.storage.loot.ValidationContext;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
 import net.neoforged.fml.loading.FMLPaths;
+import dev.watdafawx.foxstweaks.TextMatch;
+import net.neoforged.fml.ModList;
 
 /**
  * Loot tables for the Data Workbench: listing and searching what the server has, reading a table's source JSON, and
@@ -154,7 +156,9 @@ final class LootTables {
             if (id.toString().equals("minecraft:empty"))
                 return;
 
-            String hay = (id + " " + id.toString().replaceAll("[_:/.\\-]+", " ")).toLowerCase(Locale.ROOT);
+            String mod = id.getNamespace().equals("minecraft") ? ""
+                    : ModList.get().getModContainerById(id.getNamespace()).map(m -> m.getModInfo().getDisplayName()).orElse("");
+            String hay = TextMatch.fold(id + " " + id.toString().replaceAll("[_:/.\\-]+", " ") + " " + mod);
             out.add(new Info(id, category(h.value(), id), hay));
         });
         out.sort(Comparator.comparing(i -> i.id().toString()));
@@ -239,7 +243,7 @@ final class LootTables {
         String drops = text(body, "drops");
         boolean suggest = flag(body, "suggest");
         int offset = Math.max(0, number(body, "offset", 0));
-        String[] words = query.isEmpty() ? new String[0] : query.split("\\s+");
+        String[] words = TextMatch.words(query);
         // Ids the client matched by their translated names (the server has no mod language).
         Set<String> extra = new HashSet<>();
 

@@ -47,6 +47,7 @@ import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.neoforge.network.PacketDistributor;
+import dev.watdafawx.foxstweaks.TextMatch;
 
 /**
  * Tick Monitor: general server tick profiler covering Overview (tick budget stacked bar, MSPT avg/max, TPS,
@@ -649,16 +650,7 @@ public class EntityMonitorScreen extends Screen implements KitScaled {
     }
 
     private boolean matches(String haystack) {
-        if (query.isBlank())
-            return true;
-
-        String low = haystack.toLowerCase(Locale.ROOT);
-
-        for (String w : query.toLowerCase(Locale.ROOT).trim().split("\\s+"))
-            if (!w.isEmpty() && !low.contains(w))
-                return false;
-
-        return true;
+        return TextMatch.matches(TextMatch.words(query), haystack);
     }
 
     private static String where(JsonObject c) {

@@ -47,6 +47,10 @@ import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.neoforged.fml.loading.FMLPaths;
+import dev.watdafawx.foxstweaks.TextMatch;
+import dev.watdafawx.foxstweaks.client.search.SearchWords;
+import java.util.Comparator;
+import java.util.stream.Stream;
 
 /**
  * Every setting of Fox's Tweaks by feature: kinds of features at the left, the features in the middle, the chosen one's page at the
@@ -145,6 +149,8 @@ public final class SettingsScreen extends Screen implements KitScaled {
         search = new KitEditBox(this::theme, font, 0, 0, 100, BAR - 2, say("search"));
         search.setPlaceholder(say("search"));
         search.setMaxLength(60);
+        SearchWords.of(search, () -> SettingsCatalogue.settings().stream()
+                .flatMap(s -> Stream.of(s.label(), SettingsCatalogue.home(s).name())).toList());
         search.setValue(query);
         search.setResponder(typed -> {
             query = typed.strip();
@@ -533,9 +539,9 @@ public final class SettingsScreen extends Screen implements KitScaled {
 
     /** Every word has to be somewhere; the name counts most, then the feature and the mods, then the help text. */
     private static int score(Setting s, String[] words) {
-        String name = (s.label() + " " + s.key).toLowerCase(Locale.ROOT);
-        String around = (SettingsCatalogue.home(s).name() + " " + String.join(" ", s.mods.stream().map(Setting.Mod::name).toList())).toLowerCase(Locale.ROOT);
-        String help = s.help().toLowerCase(Locale.ROOT);
+        String name = TextMatch.fold(s.label() + " " + s.key);
+        String around = TextMatch.fold(SettingsCatalogue.home(s).name() + " " + String.join(" ", s.mods.stream().map(Setting.Mod::name).toList()));
+        String help = TextMatch.fold(s.help());
         int score = 0;
         for (String word : words) {
             int found = name.contains(word) ? 9 : around.contains(word) ? 4 : help.contains(word) ? 1 : 0;
@@ -547,9 +553,11 @@ public final class SettingsScreen extends Screen implements KitScaled {
     }
 
     private void fillSearch() {
-        String[] words = query.toLowerCase(Locale.ROOT).split("\\s+");
+        String[] words = TextMatch.words(query);
         var hits = SettingsCatalogue.settings().stream().map(s -> new Hit(s, score(s, words))).filter(h -> h.score > 0)
-                .sorted((a, b) -> b.score - a.score).map(Hit::setting).toList();
+                .sorted(Comparator.<Hit>comparingInt(h -> words.length == 0 ? 0 : TextMatch.rank(words, h.setting.label()))
+                        .thenComparing((a, b) -> b.score - a.score))
+                .map(Hit::setting).toList();
         var shown = hits.stream().filter(this::visible).toList();
 
         page.child(LayoutKit.text(shown.isEmpty() ? say("search.none", query)

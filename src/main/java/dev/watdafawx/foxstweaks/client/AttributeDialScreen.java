@@ -31,6 +31,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.ai.attributes.Attribute;
+import dev.watdafawx.foxstweaks.TextMatch;
 
 /**
  * The attribute dial: pick one of your attributes, drag it down from what gear gives you to its vanilla default (0 when it has none).
@@ -216,7 +217,7 @@ public class AttributeDialScreen extends Screen implements KitScaled {
 
     private void applyFilter() {
         shown.clear();
-        String[] words = search == null ? new String[0] : search.getValue().toLowerCase(Locale.ROOT).trim().split("\\s+");
+        String[] words = TextMatch.words(search == null ? "" : search.getValue());
 
         List<Row> listed = new ArrayList<>();
 
@@ -231,8 +232,10 @@ public class AttributeDialScreen extends Screen implements KitScaled {
         }
 
         for (Row row : listed)
-            if (Arrays.stream(words).allMatch(row.hay()::contains))
+            if (TextMatch.matches(words, row.hay()))
                 shown.add(row);
+
+        TextMatch.sort(shown, words, r -> r.name().getString());
 
         // Letters in order only when nothing holds the words as typed: over the long ids it would match almost anything.
         if (shown.isEmpty())

@@ -59,6 +59,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.IntConsumer;
+import dev.watdafawx.foxstweaks.TextMatch;
 
 /**
  * Full-screen asset browser for the hologram editor: blocks, mobs and particles with search, colour and shape
@@ -679,14 +680,7 @@ public class HologramPickerScreen extends Screen implements KitScaled {
     // ================================================================ state changes
 
     private static boolean matchesFurniture(String lowerName, String rawQuery) {
-        String q = rawQuery == null ? "" : rawQuery.trim().toLowerCase(Locale.ROOT);
-        if (q.isEmpty())
-            return true;
-        for (String tok : q.split("\\s+")) {
-            if (!tok.isEmpty() && !lowerName.contains(tok))
-                return false;
-        }
-        return true;
+        return TextMatch.matches(TextMatch.words(rawQuery), lowerName);
     }
 
     private void setFurnitureTab() {

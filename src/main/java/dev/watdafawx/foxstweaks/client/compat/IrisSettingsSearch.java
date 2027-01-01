@@ -62,20 +62,26 @@ public final class IrisSettingsSearch {
         }
         List<Hit> hits = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        for (Map.Entry<String, OptionMenuElementScreen> entry : screens.entrySet()) {
-            String menu = entry.getKey().isEmpty() ? "Main" : text("screen." + entry.getKey(), entry.getKey());
-            for (OptionMenuElement element : entry.getValue().elements) {
-                if (!(element instanceof OptionMenuOptionElement option) || !seen.add(option.optionId)) {
-                    continue;
-                }
-                String id = option.optionId;
-                String name = text("option." + id, id);
-                String comment = text("option." + id + ".comment", "");
-                int score = score(words, normalize(name), normalize(id), normalize(comment), normalize(menu));
-                if (score > 0) {
-                    hits.add(new Hit(option, menu, score, ChatFormatting.stripFormatting(name).trim()));
+        // Letters in order only when nothing holds the words as typed: otherwise it adds unrelated settings.
+        for (boolean loose = false; hits.isEmpty(); loose = true) {
+            seen.clear();
+            for (Map.Entry<String, OptionMenuElementScreen> entry : screens.entrySet()) {
+                String menu = entry.getKey().isEmpty() ? "Main" : text("screen." + entry.getKey(), entry.getKey());
+                for (OptionMenuElement element : entry.getValue().elements) {
+                    if (!(element instanceof OptionMenuOptionElement option) || !seen.add(option.optionId)) {
+                        continue;
+                    }
+                    String id = option.optionId;
+                    String name = text("option." + id, id);
+                    String comment = text("option." + id + ".comment", "");
+                    int score = score(words, normalize(name), normalize(id), normalize(comment), normalize(menu), loose);
+                    if (score > 0) {
+                        hits.add(new Hit(option, menu, score, ChatFormatting.stripFormatting(name).trim()));
+                    }
                 }
             }
+            if (loose)
+                break;
         }
 
         String typed = query.stripLeading().toLowerCase(Locale.ROOT);
@@ -104,7 +110,7 @@ public final class IrisSettingsSearch {
     }
 
     /** 0 = no match. Every word must match one of the fields. */
-    static int score(String[] words, String name, String id, String comment, String menu) {
+    static int score(String[] words, String name, String id, String comment, String menu, boolean loose) {
         String compactId = id.replace(" ", "");
         String compactName = name.replace(" ", "");
         int total = 0;
@@ -121,7 +127,7 @@ public final class IrisSettingsSearch {
                 best = 40;
             } else if (comment.contains(word)) {
                 best = 30;
-            } else if (inOrder(word, compactName) || inOrder(word, compactId)) {
+            } else if (loose && (inOrder(word, compactName) || inOrder(word, compactId))) {
                 best = 15;
             }
             if (best == 0) {
@@ -146,7 +152,7 @@ public final class IrisSettingsSearch {
     }
 
     static String normalize(String s) {
-        return ChatFormatting.stripFormatting(s).toLowerCase(Locale.ROOT).replace('_', ' ').replaceAll("[^a-z0-9 ]", " ")
+        return ChatFormatting.stripFormatting(s).toLowerCase(Locale.ROOT).replace('_', ' ').replaceAll("[^\\p{L}\\p{M}\\p{N} ]", " ")
                 .replaceAll(" +", " ").trim();
     }
 

@@ -36,6 +36,8 @@ import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.neoforged.fml.loading.FMLPaths;
+import dev.watdafawx.foxstweaks.TextMatch;
+import net.minecraft.core.HolderLookup;
 
 /**
  * Recipe half of the Data Workbench: lists recipes with where they come from, shows one recipe's live and original
@@ -148,6 +150,15 @@ public final class RecipeWorkbench {
 
     // ---- listing ----
 
+    private static String resultName(RecipeHolder<?> holder, HolderLookup.Provider access) {
+        try {
+            ItemStack result = holder.value().getResultItem(access);
+            return result == null || result.isEmpty() ? "" : result.getHoverName().getString();
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
     /**
      * {@code mode}: {@code item} (recipes using or making the stack), {@code search} (id, type or result contains the
      * query), {@code changed}, {@code added}, {@code removed} (all three narrowed by the query when it is not blank).
@@ -155,14 +166,18 @@ public final class RecipeWorkbench {
     public static JsonObject list(MinecraftServer server, String mode, String query, ItemStack stack) {
         index(server);
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        String[] words = TextMatch.words(q);
         RecipeManager manager = server.getRecipeManager();
         var access = server.registryAccess();
         List<JsonObject> rows = new ArrayList<>();
         int total = 0;
 
         if (mode.equals("removed")) {
-            for (ResourceLocation id : new TreeMap<>(files).keySet()) {
-                if (manager.byKey(id).isPresent() || (!q.isEmpty() && !id.toString().contains(q)))
+            var ids = new ArrayList<>(new TreeMap<>(files).keySet());
+            TextMatch.sort(ids, words, id -> id.getPath());
+
+            for (ResourceLocation id : ids) {
+                if (manager.byKey(id).isPresent() || !TextMatch.matches(words, id.toString()))
                     continue;
 
                 total++;
@@ -182,6 +197,16 @@ public final class RecipeWorkbench {
             List<RecipeHolder<?>> all = new ArrayList<>(manager.getRecipes());
             all.sort(Comparator.comparing(h -> h.id().toString()));
 
+            // The closest first, so the cap never cuts the recipe that was asked for.
+            if (words.length > 0 && !mode.equals("item")) {
+                Map<ResourceLocation, Integer> ranks = new HashMap<>();
+
+                for (RecipeHolder<?> h : all)
+                    ranks.put(h.id(), Math.min(TextMatch.rank(words, h.id().getPath()), TextMatch.rank(words, resultName(h, access))));
+
+                all.sort(Comparator.comparingInt(h -> ranks.get(h.id())));
+            }
+
             for (RecipeHolder<?> holder : all) {
                 String role = null;
 
@@ -200,7 +225,7 @@ public final class RecipeWorkbench {
                         else
                             continue;
                     }
-                    else if (!q.isEmpty() && !holder.id().toString().contains(q) && !typeOf(holder).contains(q) && !resultId.contains(q))
+                    else if (!TextMatch.matches(words, holder.id().toString(), typeOf(holder), resultId, resultName(holder, access)))
                         continue;
 
                     String origin = null;

@@ -15,6 +15,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
+import java.util.Collections;
+import java.util.WeakHashMap;
 
 /**
  * Decides which text boxes are search boxes, for {@code EditBoxSearchAssistMixin}. No mod is named anywhere:
@@ -26,7 +28,16 @@ public final class SearchAssist {
     /** Box classes whose responder threw when handed a length-changed autocorrected query. */
     private static final Set<Class<?>> AUTOCORRECT_BLOCKED = ConcurrentHashMap.newKeySet();
 
+    /** Our own boxes that take a value to save, though their text keys say "filter". */
+    private static final Set<EditBox> ENTRY_BOXES = Collections.newSetFromMap(new WeakHashMap<>());
+
     private SearchAssist() {
+    }
+
+    /** Never complete, correct or clear this box. */
+    public static <T extends EditBox> T entryBox(T box) {
+        ENTRY_BOXES.add(box);
+        return box;
     }
 
     public static boolean enabled() {
@@ -45,7 +56,7 @@ public final class SearchAssist {
     }
 
     public static boolean isSearchBox(EditBox box, Component hint) {
-        if (!enabled() || !box.isActive()) {
+        if (!enabled() || !box.isActive() || ENTRY_BOXES.contains(box)) {
             return false;
         }
         String boxClass = boxChain(box.getClass());
@@ -72,7 +83,7 @@ public final class SearchAssist {
      */
     public static boolean clearsOnRightClick(EditBox box, Component hint) {
         try {
-            if (box.getClass() != EditBox.class) {
+            if (box.getClass() != EditBox.class || ENTRY_BOXES.contains(box)) {
                 return false;
             }
             Screen screen = Minecraft.getInstance().screen;

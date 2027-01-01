@@ -94,12 +94,12 @@ final class HologramSearch {
     }
 
     private static int rankWords(String name, List<String> words) {
-        String phrase = String.join(" ", words);
+        String phrase = String.join(" ", words).replace('_', ' ');
         if (name.equals(phrase))
             return 0;
         if (name.startsWith(phrase))
             return 1;
-        if (name.startsWith(words.get(0)) && words.stream().allMatch(name::contains))
+        if (name.startsWith(words.get(0).replace('_', ' ')) && words.stream().allMatch(w -> name.contains(w.replace('_', ' '))))
             return 2;
         if (wholeWords(name, phrase))
             return 3;
@@ -194,7 +194,7 @@ final class HologramSearch {
                     case TOOLTIP -> blockTooltip(block).contains(tok.value);
                     case TAG -> blockTags(block).contains(tok.value);
                     case ID -> id.contains(tok.value);
-                    case ANY -> name.contains(tok.value) || id.contains(tok.value) || modName.contains(tok.value);
+                    case ANY -> any(tok.value, name, id, modName);
                 };
                 if (tok.negated ? hit : !hit) {
                     allOk = false;
@@ -224,7 +224,7 @@ final class HologramSearch {
                     case TOOLTIP -> itemTooltip(item).contains(tok.value);
                     case TAG -> itemTags(item).contains(tok.value);
                     case ID -> id.contains(tok.value);
-                    case ANY -> name.contains(tok.value) || id.contains(tok.value) || modName.contains(tok.value);
+                    case ANY -> any(tok.value, name, id, modName);
                 };
                 if (tok.negated ? hit : !hit) {
                     allOk = false;
@@ -254,7 +254,7 @@ final class HologramSearch {
                     case TOOLTIP -> nameLower.contains(tok.value) || idLower.contains(tok.value);
                     case TAG -> entityTags(type).contains(tok.value);
                     case ID -> idLower.contains(tok.value);
-                    case ANY -> nameLower.contains(tok.value) || idLower.contains(tok.value) || modName.contains(tok.value);
+                    case ANY -> any(tok.value, nameLower, idLower, modName);
                 };
                 if (tok.negated ? hit : !hit) {
                     allOk = false;
@@ -281,7 +281,8 @@ final class HologramSearch {
                 boolean hit = switch (tok.prefix) {
                     case MOD -> ns.contains(tok.value) || modName.contains(tok.value);
                     case TAG -> false;
-                    case TOOLTIP, ID, ANY -> idLower.contains(tok.value) || modName.contains(tok.value);
+                    case TOOLTIP, ID -> idLower.contains(tok.value) || modName.contains(tok.value);
+                    case ANY -> any(tok.value, "", idLower, modName);
                 };
                 if (tok.negated ? hit : !hit) {
                     allOk = false;
@@ -292,6 +293,15 @@ final class HologramSearch {
                 return true;
         }
         return false;
+    }
+
+    /** A plain word: the name, the id or the mod, but never "minecraft", which would put "craft" on every vanilla entry. */
+    private static boolean any(String word, String name, String id, String modName) {
+        if (name.contains(word.replace('_', ' ')))
+            return true;
+        boolean vanilla = id.startsWith("minecraft:") && word.indexOf(':') < 0;
+        String path = vanilla ? id.substring("minecraft:".length()) : id;
+        return path.contains(word) || !vanilla && modName.contains(word);
     }
 
     private static String modName(String modId) {

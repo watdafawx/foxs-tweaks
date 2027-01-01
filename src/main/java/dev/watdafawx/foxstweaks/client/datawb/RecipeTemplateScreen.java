@@ -23,6 +23,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import dev.watdafawx.foxstweaks.TextMatch;
 
 /**
  * New recipe from a template: pick any registered recipe type (filter by mod, search), pick which of its recipes to
@@ -113,15 +114,15 @@ public final class RecipeTemplateScreen extends StudioScreen {
             if (!mod.isEmpty() && !n.equals(mod))
                 continue;
 
-            String text = (type + " " + DataWorkbenchNames.recipeType(type)).toLowerCase(Locale.ROOT);
-
-            if (!q.isEmpty() && !java.util.Arrays.stream(q.split("\\s+")).allMatch(text::contains))
+            
+            if (!TextMatch.matches(TextMatch.words(q), type, DataWorkbenchNames.recipeType(type)))
                 continue;
 
             rows.add(row);
         }
 
         // Usable types first (they have recipes to copy), then by id.
+        TextMatch.sort(rows, TextMatch.words(q), r -> DataWorkbenchNames.recipeType(str(r, "type")));
         rows.sort((a, b) -> Boolean.compare(!usable(a), !usable(b)));
         mods.addAll(ns);
     }
@@ -155,6 +156,7 @@ public final class RecipeTemplateScreen extends StudioScreen {
         int modW = Math.min(110, lw / 2);
         EditBox search = new KitEditBox(WorkbenchLook::theme, font, lx, 18, lw - modW - 2, 16, Component.literal("Search"));
         search.setMaxLength(100);
+        SearchWords.of(search, this::typeNames);
         search.setValue(query);
         search.setHint(Component.literal("search recipe types").withStyle(ChatFormatting.DARK_GRAY));
         search.setResponder(v -> {
@@ -164,7 +166,6 @@ public final class RecipeTemplateScreen extends StudioScreen {
                 filter();
             }
         });
-        SearchWords.of(search, this::typeNames);
         addRenderableWidget(search);
         button(mod.isEmpty() ? "All mods" : DataWorkbenchNames.mod(mod), lx + lw - modW, 18, modW, 16, "Show the types of one mod (click to cycle)", b -> {
             int i = mods.indexOf(mod);

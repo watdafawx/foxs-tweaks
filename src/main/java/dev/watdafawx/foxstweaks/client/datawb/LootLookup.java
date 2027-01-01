@@ -14,6 +14,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.level.block.Block;
+import dev.watdafawx.foxstweaks.TextMatch;
 
 /** Names, icons and id suggestions for the Loot panel; all from the client's synced registries. */
 final class LootLookup {
@@ -104,25 +105,17 @@ final class LootLookup {
 
     /** Table ids whose translated block or entity name has every word; the server only knows ids. */
     static List<String> tablesNamed(String query) {
-        String[] words = query.trim().toLowerCase(Locale.ROOT).split("\\s+");
+        String[] words = TextMatch.words(query);
 
-        if (words[0].isEmpty())
+        if (words.length == 0)
             return List.of();
 
         return byTable().entrySet().stream()
-                .filter(e -> has(e.getValue().name().toLowerCase(Locale.ROOT), words))
+                .filter(e -> TextMatch.matches(words, e.getValue().name(), e.getKey()))
                 .map(Map.Entry::getKey)
                 .sorted(Comparator.comparingInt((String id) -> byTable().get(id).name().length()).thenComparing(id -> id))
                 .limit(200)
                 .toList();
-    }
-
-    private static boolean has(String text, String[] words) {
-        for (String w : words)
-            if (!text.contains(w))
-                return false;
-
-        return true;
     }
 
     private static List<Hint> items() {
@@ -154,18 +147,21 @@ final class LootLookup {
     /** Exact and prefix matches of the path first, then shorter ids. */
     private static List<Hint> rank(List<Hint> all, String typed, int max) {
         String q = typed.trim().toLowerCase(Locale.ROOT);
-        String[] words = q.split("\\s+");
+        String[] words = TextMatch.words(q);
         String under = q.replace(' ', '_');
         Comparator<Hint> order = Comparator.comparingInt((Hint h) -> {
+            if (words.length > 0 && TextMatch.rank(words, h.label()) == 0)
+                return 0;
+
             String path = h.id().substring(h.id().indexOf(':') + 1);
 
             if (h.id().equals(under) || path.equals(under))
                 return 0;
 
             return path.startsWith(under) || h.id().startsWith(under) ? 1 : 2;
-        }).thenComparingInt(h -> h.id().length()).thenComparing(Hint::id);
+        }).thenComparingInt(h -> words.length == 0 ? 0 : TextMatch.rank(words, h.label())).thenComparingInt(h -> h.id().length()).thenComparing(Hint::id);
 
-        return all.stream().filter(h -> has(h.id() + " " + h.label().toLowerCase(Locale.ROOT), words))
+        return all.stream().filter(h -> TextMatch.matches(words, h.id(), h.label()))
                 .sorted(order).limit(max).toList();
     }
 

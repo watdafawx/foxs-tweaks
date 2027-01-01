@@ -36,6 +36,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
+import dev.watdafawx.foxstweaks.TextMatch;
 
 /**
  * AE2-kit config + biome picker + confirm screen for the Biome Changer Wand.
@@ -92,7 +93,7 @@ public final class BiomeWandScreen extends Screen implements KitScaled {
         String prevSearch = searchBox != null ? searchBox.getValue() : "";
         searchBox = new KitEditBox(this::currentTheme, font, listX, panelY + 30, listW, 16, Component.literal("Search biomes"))
                 .setPlaceholder(Component.literal("Search biomes..."));
-        SearchWords.of(searchBox, () -> allBiomes.stream().flatMap(b -> Stream.of(b.display, b.id.toString())).toList());
+        SearchWords.of(searchBox, () -> allBiomes.stream().flatMap(b -> Stream.of(b.display, b.id.toString(), biomeName(b.id))).toList());
         searchBox.setValue(prevSearch);
         searchBox.setResponder(s -> {
             scrollOffset = 0;
@@ -286,14 +287,19 @@ public final class BiomeWandScreen extends Screen implements KitScaled {
         allBiomes.sort(Comparator.comparing(BiomeEntry::display));
     }
 
+    private static String biomeName(ResourceLocation id) {
+        return Component.translatable(id.toLanguageKey("biome")).getString();
+    }
+
     private void refilter(String query) {
         filtered.clear();
-        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        String[] words = TextMatch.words(query);
         for (BiomeEntry e : allBiomes) {
-            if (q.isEmpty() || e.display.toLowerCase(Locale.ROOT).contains(q) || e.id.toString().contains(q)) {
+            if (TextMatch.matches(words, e.id.toString(), biomeName(e.id))) {
                 filtered.add(e);
             }
         }
+        TextMatch.sort(filtered, words, e -> biomeName(e.id));
     }
 
     private void syncConfig(boolean applyNow) {

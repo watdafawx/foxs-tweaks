@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
+import dev.watdafawx.foxstweaks.TextMatch;
 
 /**
  * The world's asset library (pictures, GIFs, converted videos, 3D models) in the simple hologram editor look,
@@ -674,14 +675,15 @@ public final class HologramAssetScreen extends Screen implements KitScaled {
     private List<HologramPackZip.Entry> visiblePackEntries() {
         if (this.activePack == null)
             return List.of();
-        String q = this.search == null ? "" : this.search.getValue().trim().toLowerCase(Locale.ROOT);
-        if (q.isEmpty())
+        String[] words = TextMatch.words(this.search == null ? "" : this.search.getValue());
+        if (words.length == 0)
             return this.activePack.entries();
         List<HologramPackZip.Entry> out = new ArrayList<>();
         for (HologramPackZip.Entry e : this.activePack.entries()) {
-            if (e.name().toLowerCase(Locale.ROOT).contains(q) || e.format().label.toLowerCase(Locale.ROOT).contains(q))
+            if (TextMatch.matches(words, e.name(), e.format().label))
                 out.add(e);
         }
+        TextMatch.sort(out, words, HologramPackZip.Entry::name);
         return out;
     }
 
@@ -759,14 +761,15 @@ public final class HologramAssetScreen extends Screen implements KitScaled {
 
     private List<Asset> visible() {
         String q = this.search == null ? "" : this.search.getValue().trim().toLowerCase(Locale.ROOT);
-        if (q.isEmpty())
+        String[] words = TextMatch.words(q);
+        if (words.length == 0)
             return this.assets;
         List<Asset> out = new ArrayList<>();
         for (Asset a : this.assets) {
-            if (a.name().toLowerCase(Locale.ROOT).contains(q) || a.type().toLowerCase(Locale.ROOT).contains(q)
-                    || a.id().startsWith(q))
+            if (TextMatch.matches(words, a.name(), a.type()) || a.id().startsWith(q))
                 out.add(a);
         }
+        TextMatch.sort(out, words, Asset::name);
         return out;
     }
 
@@ -1546,9 +1549,11 @@ public final class HologramAssetScreen extends Screen implements KitScaled {
                 this.jarFiltered = category.entries();
             } else {
                 List<JarImporter.Entry> out = new ArrayList<>();
+                String[] words = TextMatch.words(q);
                 for (JarImporter.Entry e : category.entries())
-                    if (e.name().toLowerCase(Locale.ROOT).contains(q) || e.id().contains(q))
+                    if (TextMatch.matches(words, e.name(), e.id()))
                         out.add(e);
+                TextMatch.sort(out, words, JarImporter.Entry::name);
                 this.jarFiltered = out;
             }
             this.scroll = Mth.clamp(this.scroll, 0, Math.max(0, this.jarFiltered.size() * JAR_ROW - (this.gridBottom - this.gridTop)));

@@ -67,6 +67,7 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import dev.watdafawx.foxstweaks.client.search.SearchAssist;
 
 /**
  * The settings of one wire, in a window over the chart ({@link WiresScreen}), which stays in sight and keeps the data: this screen is a layer on
@@ -1051,7 +1052,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         put("close", new KitIconButton(this::theme, 0, 0, 16, KitSprites.Icon.CLEAR, WireLook.text("filter.close"), b -> close()), px + INNER - 16, top + 5, null);
 
         var hint = WireLook.text(wire.kind() == Kind.ITEM ? "filter.hint.item" : "filter.hint");
-        var typed = new KitEditBox(this::theme, font, 0, 0, INNER - 18, 16, hint).setPlaceholder(hint);
+        var typed = SearchAssist.entryBox(new KitEditBox(this::theme, font, 0, 0, INNER - 18, 16, hint).setPlaceholder(hint));
         typed.setMaxLength(128);
         typed.setValue(line);
         typed.setResponder(s -> {

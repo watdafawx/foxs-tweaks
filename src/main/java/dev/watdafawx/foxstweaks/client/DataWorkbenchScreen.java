@@ -36,6 +36,7 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.network.PacketDistributor;
+import dev.watdafawx.foxstweaks.TextMatch;
 
 /**
  * Data Workbench screen: inspect an item (tags, recipes, Botany Pots status) and edit its Botany Pots crop.
@@ -1554,6 +1555,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         int rulesW = font.width("Rules") + 8;
         EditBox search = new KitEditBox(WorkbenchLook::theme, font, listX, y, listW - 42 - rulesW, 16, Component.literal("Search"));
         search.setMaxLength(100);
+        SearchWords.paged(search, "recipes", () -> names(listRows(), "id", "type", "result"));
         search.setValue(query);
         search.setHint(Component.literal("search id, type, result").withStyle(ChatFormatting.DARK_GRAY));
         search.setResponder(v -> {
@@ -1562,7 +1564,6 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
                 queryTicks = 8;
             }
         });
-        SearchWords.paged(search, "recipes", () -> names(listRows(), "id", "type", "result"));
         addRenderableWidget(search);
         addRenderableWidget(Button.builder(Component.literal("Rules"), b -> minecraft.setScreen(new dev.watdafawx.foxstweaks.client.datawb.RemovalRulesScreen(this)))
                 .bounds(listX + listW - 40 - rulesW, y, rulesW, 16)
@@ -2026,7 +2027,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         if (missing == null || !missing.has("rows"))
             return out;
 
-        String[] words = mQuery.toLowerCase(Locale.ROOT).trim().split("\\s+");
+        String[] words = TextMatch.words(mQuery);
 
         for (JsonElement e : missing.getAsJsonArray("rows")) {
             JsonObject r = e.getAsJsonObject();
@@ -2034,16 +2035,11 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             if (!mSaplings && "sapling".equals(str(r, "kind", "")))
                 continue;
 
-            String hay = (str(r, "item", "") + " " + itemName(str(r, "item", ""))).toLowerCase(Locale.ROOT);
-            boolean all = true;
-
-            for (String w : words)
-                if (!w.isEmpty() && !hay.contains(w))
-                    all = false;
-
-            if (all)
+            if (TextMatch.matches(words, str(r, "item", ""), itemName(str(r, "item", ""))))
                 out.add(r);
         }
+
+        TextMatch.sort(out, words, r -> itemName(str(r, "item", "")));
 
         return out;
     }
@@ -2099,6 +2095,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
         EditBox search = new KitEditBox(WorkbenchLook::theme, font, px, y, searchW, 18, Component.literal("Search"));
         search.setMaxLength(100);
+        SearchWords.of(search, () -> names(rows(missing), "item"));
         search.setValue(mQuery);
         search.setHint(Component.literal("filter by name or id").withStyle(ChatFormatting.DARK_GRAY));
         search.setResponder(v -> {
@@ -2106,7 +2103,6 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             mScroll = 0;
             fixArmedUntil = 0;
         });
-        SearchWords.of(search, () -> names(rows(missing), "item"));
         addRenderableWidget(search);
         int x = px + searchW + 2;
 
@@ -2531,20 +2527,15 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         if (market == null || !market.has("rows"))
             return out;
 
-        String[] words = mkQuery.toLowerCase(Locale.ROOT).trim().split("\\s+");
+        String[] words = TextMatch.words(mkQuery);
 
         for (JsonElement e : market.getAsJsonArray("rows")) {
             JsonObject r = e.getAsJsonObject();
-            String hay = (str(r, "item", "") + " " + itemName(str(r, "item", ""))).toLowerCase(Locale.ROOT);
-            boolean all = true;
-
-            for (String w : words)
-                if (!w.isEmpty() && !hay.contains(w))
-                    all = false;
-
-            if (all)
+            if (TextMatch.matches(words, str(r, "item", ""), itemName(str(r, "item", ""))))
                 out.add(r);
         }
+
+        TextMatch.sort(out, words, r -> itemName(str(r, "item", "")));
 
         return out;
     }
