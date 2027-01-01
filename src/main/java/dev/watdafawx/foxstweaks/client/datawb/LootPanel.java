@@ -156,7 +156,7 @@ public final class LootPanel extends WorkbenchPanel {
         rx = left + leftW + 6;
         rw = width - leftW - 6;
         formTop = bodyY + 27;
-        formBottom = bottom - 18;
+        formBottom = bottom;
         followItem();
 
         EditBox search = new KitEditBox(WorkbenchLook::theme, host.font(), left, top, leftW, 18, Component.literal("Search loot tables"));
@@ -260,24 +260,25 @@ public final class LootPanel extends WorkbenchPanel {
     }
 
     private void initActions() {
-        int y = host.contentBottom() - 16;
-        int x = rx + rw - 46;
+        int y = host.actionBarY(), h = host.actionBarHeight();
+        int right = host.left() + host.contentWidth();
+        int x = right - 48;
         boolean replace = System.currentTimeMillis() < replaceUntil;
-        Button save = button("save", x, y, 46, 16, replace ? "Replace" : "Save",
+        Button save = WorkbenchLook.primary(button("save", x, y, 48, h, replace ? "Replace" : "Save",
                 "Write a datapack file that overrides this table and reload. Global loot modifiers and LootJS scripts can still change drops.",
-                this::save);
+                this::save));
         save.active = permitted;
         x -= 40;
-        button("clear", x, y, 38, 16, "Clear", "Remove every pool, so it drops nothing (then Save)", this::clear).active = permitted;
+        button("clear", x, y, 38, h, "Clear", "Remove every pool, so it drops nothing (then Save)", this::clear).active = permitted;
         x -= 40;
-        button("undo", x, y, 38, 16, "Undo", "Delete the workbench's file for this table", this::undo).active = permitted && ours;
+        button("undo", x, y, 38, h, "Undo", "Delete the workbench's file for this table", this::undo).active = permitted && ours;
         JsonObject target = target();
 
         if (target != null) {
-            int w = Math.min(110, x - rx - 2);
+            int w = Math.min(104, Math.max(54, host.contentWidth() / 4));
             x -= w + 2;
             String label = LootModel.string(target, "label");
-            button("target", x, y, w, 16, WorkbenchUi.fit(host.font(), "To: " + label, w - 6),
+            button("target", x, y, w, h, WorkbenchUi.fit(host.font(), "To: " + label, w - 6),
                     label + ": " + LootModel.string(target, "hint") + ". Click to change.", () -> {
                         int i = 0;
 
@@ -290,6 +291,8 @@ public final class LootPanel extends WorkbenchPanel {
                         refresh();
                     });
         }
+
+        host.reserveBottomRight(right - x + 4);
     }
 
     private JsonObject target() {
@@ -517,6 +520,7 @@ public final class LootPanel extends WorkbenchPanel {
         box.setMaxLength(200);
         // The vanilla namespace is left off so long ids fit; it is put back when typed text is stored.
         box.setValue(LootModel.bare(value));
+        box.moveCursorToStart(false);
         box.setHint(Component.literal(type.equals("item") ? "item" : type.equals("tag") ? "item tag" : "loot table").withStyle(ChatFormatting.DARK_GRAY));
         box.setResponder(v -> {
             String id = LootModel.full(type.equals("tag") && v.startsWith("#") ? v.substring(1) : v);
@@ -1538,8 +1542,7 @@ public final class LootPanel extends WorkbenchPanel {
         for (int i = 0; i < list.size(); i++) {
             AbstractWidget a = list.get(i).getValue();
 
-            if (a.getX() < left || a.getX() + a.getWidth() > right || a.getY() < host.contentTop()
-                    || a.getY() + a.getHeight() > host.contentBottom())
+            if (!host.inBounds(a.getX(), a.getY(), a.getWidth(), a.getHeight()))
                 out.add(list.get(i).getKey() + " outside the content area");
 
             if (a.getWidth() < 10)

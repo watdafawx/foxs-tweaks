@@ -113,14 +113,14 @@ public final class TradesPanel extends WorkbenchPanel {
         ex = ox + ow + 4;
         listTop = top + 30;
         listBottom = bottom - 19;
-        names = bottom - top >= 200;
-        int step = names ? 28 : 18;
+        names = bottom - top >= 170;
+        int step = names ? 27 : 18;
 
         for (int i = 0; i < 4; i++)
-            rowY[i] = top + 12 + i * step;
+            rowY[i] = top + 14 + i * step;
 
-        noteY = rowY[3] + 19;
-        noteBottom = bottom - 37;
+        noteY = rowY[3] + 20;
+        noteBottom = bottom - 3;
     }
 
     @Override
@@ -267,7 +267,8 @@ public final class TradesPanel extends WorkbenchPanel {
 
         if (editable) {
             String[] label = {"Cost 1", "Cost 2", "Result"};
-            int boxX = ex + BOX_X, boxW = ew - BOX_X - 58;
+            int padX = ex + 4, innerW = ew - 8;
+            int boxX = padX + BOX_X, boxW = innerW - BOX_X - 58;
 
             for (int i = 0; i < 3; i++) {
                 int item = i * 2, y = rowY[i];
@@ -282,18 +283,24 @@ public final class TradesPanel extends WorkbenchPanel {
                         () -> copyHeld(ref, slot));
             }
 
-            int third = ew / 3;
-            box(ref, 6, "Trade max uses", ex + 26, rowY[3], third - 30, 6);
-            box(ref, 7, "Trade villager xp", ex + third + 16, rowY[3], third - 20, 5);
-            box(ref, 8, "Trade price multiplier", ex + 2 * third + 30, rowY[3], ew - 2 * third - 30, 6);
+            int third = innerW / 3;
+            box(ref, 6, "Trade max uses", padX + 26, rowY[3], third - 30, 6);
+            box(ref, 7, "Trade villager xp", padX + third + 16, rowY[3], third - 20, 5);
+            box(ref, 8, "Trade price multiplier", padX + 2 * third + 28, rowY[3], innerW - 2 * third - 28, 6);
         }
 
-        int by = bottom - 16, upper = by - 19;
-        int half = (ew - 2) / 2, third = (ew - 4) / 3;
+        // Unified bottom bar actions, right-aligned.
+        int by = host.actionBarY(), bh = host.actionBarHeight();
+        int right = host.left() + host.contentWidth();
+        int ax = right;
 
         if (editable) {
-            write("Save", ex, upper, half, "Save this trade; new offers use it at once", () -> save(ref));
-            discard = button("Discard draft", ex + half + 2, upper, ew - half - 2, 16, "Forget the unsaved edit", () -> {
+            int saveW = 46;
+            ax -= saveW;
+            WorkbenchLook.primary(write("Save", ax, by, saveW, bh, "Save this trade; new offers use it at once", () -> save(ref)));
+            int discW = host.font().width("Discard draft") + 10;
+            ax -= discW + 2;
+            discard = button("Discard draft", ax, by, discW, bh, "Forget the unsaved edit", () -> {
                 drafts.remove(draftKey(ref));
 
                 if (ref.equals(NEW))
@@ -304,31 +311,50 @@ public final class TradesPanel extends WorkbenchPanel {
             discard.active = drafts.containsKey(draftKey(ref));
         }
 
-        if (ref.equals(NEW))
-            return;
+        if (!ref.equals(NEW)) {
+            boolean mine = ref.startsWith("n:");
 
-        boolean mine = ref.startsWith("n:");
+            switch (state) {
+                case "orphan" -> {
+                    int w = Math.min(100, host.font().width("Delete this entry") + 8);
+                    ax -= w + (editable ? 2 : 0);
+                    write("Delete this entry", ax, by, w, bh, "Delete the saved change from the file", () -> act("restore", ref));
+                }
+                case "removed" -> {
+                    int w = Math.min(92, host.font().width("Restore original") + 8);
+                    ax -= w + (editable ? 2 : 0);
+                    write("Restore original", ax, by, w, bh, "Bring the trade back as it was", () -> act("restore", ref));
+                }
+                default -> {
+                    boolean off = state.equals("off");
 
-        switch (state) {
-            case "orphan" -> write("Delete this entry", ex, by, ew, "Delete the saved change from the file", () -> act("restore", ref));
-            case "removed" -> write("Restore original", ex, by, ew, "Bring the trade back as it was", () -> act("restore", ref));
-            default -> {
-                boolean off = state.equals("off");
-                write(off ? "Enable" : "Disable", ex, by, mine ? half : third,
-                        off ? "Offer this trade again" : "Stop offering it, keeping it in the list",
-                        () -> act(off ? "on" : "off", ref));
-                write(mine ? "Delete" : "Remove", ex + (mine ? half : third) + 2, by, mine ? ew - half - 2 : third,
-                        mine ? "Delete the trade you added" : "Take it out of the list; Restore brings it back", () -> act("remove", ref));
+                    if (!mine) {
+                        int rw = 44;
+                        ax -= rw + (editable ? 2 : 0);
+                        write("Restore", ax, by, rw, bh, "Undo your changes to this trade",
+                                () -> act("restore", ref)).active = permitted && (off || state.equals("changed"));
+                    }
 
-                if (!mine)
-                    write("Restore", ex + 2 * (third + 2), by, ew - 2 * (third + 2), "Undo your changes to this trade",
-                            () -> act("restore", ref)).active = permitted && (off || state.equals("changed"));
+                    int delW = 44;
+                    ax -= delW + (ax < right ? 2 : 0);
+                    write(mine ? "Delete" : "Remove", ax, by, delW, bh,
+                            mine ? "Delete the trade you added" : "Take it out of the list; Restore brings it back", () -> act("remove", ref));
+
+                    int disW = 44;
+                    ax -= disW + 2;
+                    write(off ? "Enable" : "Disable", ax, by, disW, bh,
+                            off ? "Offer this trade again" : "Stop offering it, keeping it in the list",
+                            () -> act(off ? "on" : "off", ref));
+                }
             }
         }
+
+        if (ax < right)
+            host.reserveBottomRight(right - ax + 4);
     }
 
-    private Button write(String label, int x, int y, int w, String tip, Runnable action) {
-        Button b = button(label, x, y, w, 16, tip, action);
+    private Button write(String label, int x, int y, int w, int h, String tip, Runnable action) {
+        Button b = button(label, x, y, w, h, tip, action);
         b.active = permitted;
         writeButtons.add(b);
         return b;
@@ -861,14 +887,20 @@ public final class TradesPanel extends WorkbenchPanel {
         return name;
     }
 
+    @Override
+    public void renderBackground(GuiGraphics g) {
+        WorkbenchLook.inset(g, ex, top, ex + ew, bottom);
+    }
+
     private ItemStack renderEditor(GuiGraphics g, int mouseX, int mouseY) {
         var font = host.font();
+        int padX = ex + 4, innerW = ew - 8;
         String ref = picked();
         JsonObject row = row(ref);
 
         if (ref.isEmpty() || !ref.equals(NEW) && row == null) {
-            wrap(g, "Pick a trade to change it, or add one with + New trade.", ex, top + 12, ew, bottom, WorkbenchUi.MUTED);
-            wrap(g, "Villagers that already rolled their offers keep them.", ex, top + 40, ew, bottom, WorkbenchUi.MUTED);
+            wrap(g, "Pick a trade to change it, or add one with + New trade.", padX, top + 12, innerW, bottom, WorkbenchUi.MUTED);
+            wrap(g, "Villagers that already rolled their offers keep them.", padX, top + 40, innerW, bottom, WorkbenchUi.MUTED);
             return ItemStack.EMPTY;
         }
 
@@ -880,7 +912,7 @@ public final class TradesPanel extends WorkbenchPanel {
         else if (!stateName(state).isEmpty() && !ref.startsWith("n:"))
             title += " (" + stateName(state).toLowerCase(Locale.ROOT) + ")";
 
-        WorkbenchUi.text(g, font, WorkbenchUi.fit(font, title, ew), ex + 1, top + 1, WorkbenchUi.TITLE);
+        WorkbenchUi.text(g, font, WorkbenchUi.fit(font, title, innerW), padX, top + 3, WorkbenchUi.TITLE);
         TradeForm form = form(ref);
         ItemStack hovered = ItemStack.EMPTY;
 
@@ -888,13 +920,13 @@ public final class TradesPanel extends WorkbenchPanel {
             // Nothing to type into: show what there is.
             ItemStack out = side(row, "out");
             String what = out.isEmpty() ? str(row, "label") : costText(row) + " for " + amount(out, row, "outRange");
-            int y = wrap(g, what, ex, top + 14, ew, bottom - 20, 0xFFFFFF);
-            y = wrap(g, str(row, "note"), ex, y + 3, ew, bottom - 20, WorkbenchUi.MUTED);
+            int y = wrap(g, what, padX, top + 16, innerW, bottom - 4, 0xFFFFFF);
+            y = wrap(g, str(row, "note"), padX, y + 3, innerW, bottom - 4, WorkbenchUi.MUTED);
 
             if (state.equals("orphan"))
-                wrap(g, "No trade matches this saved change any more.", ex, y + 3, ew, bottom - 20, WorkbenchUi.ERROR);
+                wrap(g, "No trade matches this saved change any more.", padX, y + 3, innerW, bottom - 4, WorkbenchUi.ERROR);
             else if (state.equals("removed"))
-                wrap(g, "Removed from the list.", ex, y + 3, ew, bottom - 20, WorkbenchUi.ERROR);
+                wrap(g, "Removed from the list.", padX, y + 3, innerW, bottom - 4, WorkbenchUi.ERROR);
 
             return hovered;
         }
@@ -904,21 +936,21 @@ public final class TradesPanel extends WorkbenchPanel {
         for (int i = 0; i < 3; i++) {
             int y = rowY[i];
             ItemStack stack = typed(form.get(i * 2), form.get(i * 2 + 1));
-            WorkbenchUi.text(g, font, label[i], ex, y + 4, WorkbenchUi.MUTED);
-            icon(g, stack, ex + ICON_X, y);
+            WorkbenchUi.text(g, font, label[i], padX, y + 4, WorkbenchUi.MUTED);
+            icon(g, stack, padX + ICON_X, y);
 
-            if (!stack.isEmpty() && mouseX >= ex + ICON_X && mouseX < ex + ICON_X + 16 && mouseY >= y && mouseY < y + 16)
+            if (!stack.isEmpty() && mouseX >= padX + ICON_X && mouseX < padX + ICON_X + 16 && mouseY >= y && mouseY < y + 16)
                 hovered = stack;
 
             if (names && !form.get(i * 2).isBlank())
-                WorkbenchUi.text(g, font, WorkbenchUi.fit(font, stack.isEmpty() ? "Unknown item" : describe(stack), ew - BOX_X),
-                        ex + BOX_X, y + 18, stack.isEmpty() ? WorkbenchUi.ERROR : 0xD0D0D0, false);
+                WorkbenchUi.text(g, font, WorkbenchUi.fit(font, stack.isEmpty() ? "Unknown item" : describe(stack), innerW - BOX_X),
+                        padX + BOX_X, y + 18, stack.isEmpty() ? WorkbenchUi.ERROR : 0xD0D0D0, false);
         }
 
-        int third = ew / 3, y = rowY[3] + 4;
-        WorkbenchUi.text(g, font, "Uses", ex, y, WorkbenchUi.MUTED);
-        WorkbenchUi.text(g, font, "XP", ex + third, y, WorkbenchUi.MUTED);
-        WorkbenchUi.text(g, font, "Price", ex + 2 * third + 2, y, WorkbenchUi.MUTED);
+        int third = innerW / 3, y = rowY[3] + 4;
+        WorkbenchUi.text(g, font, "Uses", padX, y, WorkbenchUi.MUTED);
+        WorkbenchUi.text(g, font, "XP", padX + third, y, WorkbenchUi.MUTED);
+        WorkbenchUi.text(g, font, "Price", padX + 2 * third + 2, y, WorkbenchUi.MUTED);
 
         String note = str(row, "problem");
         int color = WorkbenchUi.ERROR;
@@ -934,7 +966,7 @@ public final class TradesPanel extends WorkbenchPanel {
             }
         }
 
-        wrap(g, note, ex, noteY, ew, noteBottom, color);
+        wrap(g, note, padX, noteY, innerW, noteBottom, color);
         return hovered;
     }
 
@@ -1002,14 +1034,13 @@ public final class TradesPanel extends WorkbenchPanel {
     }
 
     public boolean devFits() {
-        // Every widget of this tab stays inside the content area, and the editor's two button rows below the note.
+        // Every widget of this tab stays inside the content area or unified bottom action bar.
         for (var child : host.screen().children())
             if (child instanceof net.minecraft.client.gui.components.AbstractWidget w && w.getY() >= top
                     && !((dev.watdafawx.foxstweaks.client.DataWorkbenchScreen) host.screen()).devFrameWidget(w)
-                    && (w.getX() < host.left() || w.getX() + w.getWidth() > host.left() + host.contentWidth()
-                            || w.getY() + w.getHeight() > bottom))
+                    && !host.inBounds(w.getX(), w.getY(), w.getWidth(), w.getHeight()))
                 return false;
 
-        return rowY[3] + 16 <= bottom - 36 && offerRows() >= 3;
+        return rowY[3] + 16 <= bottom && offerRows() >= 3;
     }
 }

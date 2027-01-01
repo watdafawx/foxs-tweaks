@@ -26,6 +26,10 @@ public abstract class WorkbenchPanel {
 
     public abstract void render(GuiGraphics g, int mouseX, int mouseY);
 
+    /** Drawn before the screen's widgets (for inset backgrounds behind interactive controls). */
+    public void renderBackground(GuiGraphics g) {
+    }
+
     /** A reply of this panel's feature ({@code permitted} and, after writes, {@code ok}/{@code message} included). */
     public abstract void receive(JsonObject json);
 

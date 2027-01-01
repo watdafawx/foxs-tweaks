@@ -181,6 +181,15 @@ public enum WorkbenchLook {
 
     /** The vanilla buttons that stand for the open view: vanilla has no such state. */
     private static final Set<AbstractButton> PICKED = Collections.newSetFromMap(new WeakHashMap<>());
+    /** The primary affirmative action on a page (Save, Fix all, Add all). */
+    private static Set<AbstractButton> primarySet;
+
+    private static Set<AbstractButton> primaryButtons() {
+        if (primarySet == null)
+            primarySet = Collections.newSetFromMap(new WeakHashMap<>());
+
+        return primarySet;
+    }
 
     /** One of a row of views: the open one is lit and takes no clicks, instead of looking like it is out of order. */
     public static void picked(AbstractButton b, boolean picked) {
@@ -192,17 +201,32 @@ public enum WorkbenchLook {
             PICKED.remove(b);
     }
 
+    /** Marks the page's primary affirmative action button so it stands out from secondary and disabled controls. */
+    public static <T extends AbstractButton> T primary(T b) {
+        primaryButtons().add(b);
+        return b;
+    }
+
     /** A vanilla widget button drawn in the current look, with its own label. */
     public static void button(GuiGraphics g, Font font, AbstractButton b) {
         boolean hovered = b.active && b.isHoveredOrFocused();
-        boolean picked = PICKED.contains(b), live = b.active || picked;
-        button(g, b.getX(), b.getY(), b.getWidth(), b.getHeight(), live, hovered, picked);
+        boolean picked = PICKED.contains(b), prim = primaryButtons().contains(b) && !picked, live = b.active || picked;
         Component text = b.getMessage();
         String raw = text.getString();
         String s = WorkbenchUi.fit(font, raw, b.getWidth() - 4);
 
         if (current() == VANILLA) {
             GuiKitTheme t = theme();
+
+            if (prim && b.active) {
+                t.drawPrimaryButton(g, b.getX(), b.getY(), b.getWidth(), b.getHeight(), true, hovered);
+                int tx = b.getX() + (b.getWidth() - font.width(s)) / 2;
+                int ty = t.buttonTextY(b.getY(), b.getHeight(), true, hovered);
+                g.drawString(font, s, tx, ty, t.btnPrimaryText, false);
+                return;
+            }
+
+            t.drawButtonBg(g, b.getX(), b.getY(), b.getWidth(), b.getHeight(), live, hovered, picked);
             int bg = picked ? t.btnSelectedBg : !b.active ? t.btnDisabledBg : (hovered ? t.btnHoverBg : t.btnBg);
             int color = picked ? t.btnSelectedText : !b.active ? t.btnDisabledText : (hovered ? t.btnHoverText : t.btnText);
             TextColor styled = text.getStyle().getColor();
@@ -216,7 +240,8 @@ public enum WorkbenchLook {
             return;
         }
 
-        int color = live ? 0xFFFFFFFF : 0xFFA0A0A0;
+        button(g, b.getX(), b.getY(), b.getWidth(), b.getHeight(), live, hovered, picked || (prim && b.active));
+        int color = live ? 0xFFFFFFFF : 0xFF888888;
         int tx = b.getX() + (b.getWidth() - font.width(s)) / 2;
         int ty = b.getY() + (b.getHeight() - 8) / 2;
 

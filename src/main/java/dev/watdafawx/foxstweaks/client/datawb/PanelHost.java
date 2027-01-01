@@ -22,6 +22,24 @@ public interface PanelHost {
 
     int contentBottom();
 
+    /** Top y and height of the unified bottom bar (status left, write/page actions right). */
+    int actionBarY();
+
+    int actionBarHeight();
+
+    /** Tells the workbench how many pixels on the right of the bottom bar are occupied by this panel's actions. */
+    void reserveBottomRight(int width);
+
+    /** True when a widget lies inside the content area or inside the unified bottom action bar. */
+    default boolean inBounds(int x, int y, int w, int h) {
+        if (x < left() || x + w > left() + contentWidth())
+            return false;
+
+        boolean inContent = y >= contentTop() && y + h <= contentBottom();
+        boolean inAction = y >= actionBarY() && y + h <= actionBarY() + actionBarHeight();
+        return inContent || inAction;
+    }
+
     <T extends GuiEventListener & Renderable & NarratableEntry> T add(T widget);
 
     /** Clears and re-runs {@code init} of the current panel. */

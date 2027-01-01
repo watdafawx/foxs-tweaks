@@ -42,7 +42,7 @@ public final class TooltipPanel extends WorkbenchPanel {
         // Registered before the first value, so a restored query is judged by the rule names.
         if (label.equals("Search rules"))
             SearchWords.of(b, () -> rules.stream().flatMap(r -> java.util.stream.Stream.of(name(r.key()), r.key())).toList());
-        b.setValue(value); b.setResponder(set); b.setHint(Component.literal(label).withColor(WorkbenchUi.MUTED)); return b;
+        b.setValue(value); b.moveCursorToStart(false); b.setResponder(set); b.setHint(Component.literal(label).withColor(WorkbenchUi.MUTED)); return b;
     }
     @Override public void init() {
         if (Boolean.getBoolean("foxstweaks.tooltipCheck")) active = this;
@@ -61,13 +61,16 @@ public final class TooltipPanel extends WorkbenchPanel {
             button(replace ? "Replace" : "Add lines", "Action: add the lines below, or replace everything under the name with them", x, y + 44, third - 2, () -> { replace = !replace; host.rebuild(); });
             button(under ? "Under name" : "At end", "Where: right under the item name, or at the end of the tooltip", x + third, y + 44, third - 2, () -> { under = !under; host.rebuild(); });
             button(shift ? "Shift only" : "Always", "When: always, or only while Shift is held", x + third * 2, y + 44, w - third * 2, () -> { shift = !shift; host.rebuild(); });
-            int h = Math.max(16, host.contentBottom() - y - 122);
+            int h = Math.max(16, host.contentBottom() - y - 102);
             var edit = host.add(new MultiLineEditBox(host.font(), x, y + 66, w, h, Component.literal("Lines; &a green, &l bold"), Component.literal("Tooltip lines")));
             edit.setCharacterLimit(16000); edit.setValue(text); edit.setValueListener(s -> text = s);
-            box("Hide lines containing text", hide, x, y + 80 + h, w, s -> hide = s);
-            int by = host.contentBottom() - 20;
-            button("Save", x, by, w / 2 - 2, () -> send("save")).active = permitted;
-            button("Delete", x + w / 2 + 2, by, w / 2 - 2, () -> send("delete")).active = permitted && !original.isEmpty();
+            box("Hide lines containing text", hide, x, host.contentBottom() - 18, w, s -> hide = s);
+            int by = host.actionBarY(), bh = host.actionBarHeight(), right = host.left() + host.contentWidth();
+            Button save = WorkbenchLook.primary(host.add(Button.builder(Component.literal("Save"), b -> send("save")).bounds(right - 52, by, 52, bh).build()));
+            save.active = permitted;
+            Button del = host.add(Button.builder(Component.literal("Delete"), b -> send("delete")).bounds(right - 104, by, 50, bh).build());
+            del.active = permitted && !original.isEmpty();
+            host.reserveBottomRight(108);
         }
         if (!loaded) { loaded = true; JsonObject b = new JsonObject(); b.addProperty("action", "list"); host.send(id(), b); }
     }
@@ -130,27 +133,30 @@ public final class TooltipPanel extends WorkbenchPanel {
     @Override public void render(GuiGraphics g, int mx, int my) {
         int x = host.left(), y = host.contentTop(), w = (host.contentWidth() - 10) / 2, rx = x + w + 10, bottom = host.contentBottom();
         if (browser) {
+            WorkbenchLook.inset(g, x, y + 44, x + w, bottom);
             var rows = filtered(); int count = Math.max(1, (bottom - y - 48) / 26);
             scroll = Math.min(scroll, Math.max(0, rows.size() - count));
             for (int i = scroll; i < Math.min(rows.size(), scroll + count); i++) {
-                int ry = y + 48 + (i - scroll) * 26; var r = rows.get(i);
-                WorkbenchUi.fill(g, x, ry, x + w, ry + 25, my >= ry && my < ry + 25 ? WorkbenchUi.HOVER : WorkbenchUi.PANEL);
-                WorkbenchUi.text(g, host.font(), WorkbenchUi.fit(host.font(), name(r.key()), w - 6), x + 3, ry + 3, WorkbenchUi.TITLE);
-                WorkbenchUi.text(g, host.font(), WorkbenchUi.fit(host.font(), r.key(), w - 6), x + 3, ry + 14, WorkbenchUi.ID);
+                int ry = y + 46 + (i - scroll) * 26; var r = rows.get(i);
+                WorkbenchUi.fill(g, x + 1, ry, x + w - 1, ry + 25, my >= ry && my < ry + 25 ? WorkbenchUi.HOVER : (i % 2 == 1 ? WorkbenchUi.STRIPE : 0x00000000));
+                WorkbenchUi.text(g, host.font(), WorkbenchUi.fit(host.font(), name(r.key()), w - 8), x + 4, ry + 3, WorkbenchUi.TITLE);
+                WorkbenchUi.text(g, host.font(), WorkbenchUi.fit(host.font(), r.key(), w - 8), x + 4, ry + 14, WorkbenchUi.ID);
             }
-            if (rows.isEmpty()) WorkbenchUi.text(g, host.font(), "No matching rules", x, y + 50, WorkbenchUi.MUTED);
+            if (rows.isEmpty()) WorkbenchUi.text(g, host.font(), "No matching rules", x + 4, y + 50, WorkbenchUi.MUTED);
         }
         if (!browser && captions() > 0)
             for (int i = 0; i < 3; i++)
                 WorkbenchUi.text(g, host.font(), new String[] {"Action", "Where", "When"}[i], x + w / 3 * i + 1, y + 44, WorkbenchUi.MUTED);
         WorkbenchUi.text(g, host.font(), "Live tooltip preview", rx, y + 3, WorkbenchUi.TITLE);
         WorkbenchUi.text(g, host.font(), "&a colour  &l bold  &o italic  &r reset", rx, y + 17, WorkbenchUi.MUTED);
-        g.fill(rx, y + 30, rx + w, bottom, 0xE0100018);
-        g.enableScissor(rx + 3, y + 33, rx + w - 3, bottom - 3);
-        var wrapped = preview().stream().flatMap(c -> host.font().split(c, w - 12).stream()).toList();
-        previewScroll = Math.max(0, Math.min(previewScroll, Math.max(0, wrapped.size() * 10 - (bottom - y - 38))));
+        WorkbenchLook.inset(g, rx, y + 29, rx + w, bottom);
+        g.fill(rx + 1, y + 30, rx + w - 1, bottom - 1, 0xE8100018);
+        g.renderOutline(rx + 2, y + 31, w - 4, bottom - y - 33, 0x605000FF);
+        g.enableScissor(rx + 4, y + 34, rx + w - 4, bottom - 4);
+        var wrapped = preview().stream().flatMap(c -> host.font().split(c, w - 14).stream()).toList();
+        previewScroll = Math.max(0, Math.min(previewScroll, Math.max(0, wrapped.size() * 10 - (bottom - y - 40))));
         int py = y + 36 - previewScroll;
-        for (var line : wrapped) { g.drawString(host.font(), line, rx + 6, py, 0xFFFFFF); py += 10; }
+        for (var line : wrapped) { g.drawString(host.font(), line, rx + 7, py, 0xFFFFFF); py += 10; }
         g.disableScissor();
     }
     @Override public void tick() {
