@@ -19,6 +19,7 @@ import com.google.gson.JsonParser;
 
 import dev.watdafawx.foxstweaks.client.LootNames;
 import dev.watdafawx.foxstweaks.client.WorkbenchLook;
+import dev.watdafawx.foxstweaks.client.WorkbenchTextBox;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi;
 import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import net.minecraft.ChatFormatting;
@@ -151,11 +152,12 @@ public final class LootPanel extends WorkbenchPanel {
         badges.clear();
         badgeTips.clear();
         int left = host.left(), width = host.contentWidth(), top = host.contentTop(), bottom = host.contentBottom();
-        leftW = Math.max(120, Math.min(170, width * 32 / 100));
-        bodyY = top + 21;
+        leftW = Math.max(120, Math.min(200, width * 32 / 100));
+        bodyY = host.bodyTop();
         rx = left + leftW + 6;
-        rw = width - leftW - 6;
-        formTop = bodyY + 27;
+        // The form's scroll mark is in the 4 px right of it.
+        rw = width - leftW - 10;
+        formTop = bodyY + 31;
         formBottom = bottom;
         followItem();
 
@@ -172,14 +174,13 @@ public final class LootPanel extends WorkbenchPanel {
         });
         add("search", search);
 
-        int x = rx;
-        button("cat", x, top, 84, 18, "Show: " + CAT_LABELS[cat], "Which kind of table to list", () -> {
+        Button show = button("cat", rx, top, host.font().width("Show: Entities") + 10 + WorkbenchLook.CYCLE_W, 18, "Show: " + CAT_LABELS[cat], "Which kind of table to list", () -> {
             cat = (cat + 1) % CATS.length;
             widgets.get("cat").setMessage(Component.literal("Show: " + CAT_LABELS[cat]));
             requestList(0);
         });
-        x += 86;
-        Button drops = button("drops", x, top, 56, 18, dropsOnly ? "[x] Drops" : "[ ] Drops",
+        WorkbenchLook.cycle(show, "");
+        Button drops = button("drops", rx, top, 56, 18, dropsOnly ? "[x] Drops" : "[ ] Drops",
                 host.stack().isEmpty() ? "Pick an item above to list only the tables that drop it."
                         : "Only tables that can drop " + host.stack().getHoverName().getString(),
                 () -> {
@@ -188,13 +189,16 @@ public final class LootPanel extends WorkbenchPanel {
                     refresh();
                 });
         drops.active = dropsOnly || !host.stack().isEmpty();
-        x += 58;
 
         if (host.stack().getItem() instanceof BlockItem blockItem) {
             var key = blockItem.getBlock().getLootTable().location();
-            button("blockTable", x, top, 72, 18, "Its block", "Open the table of what breaking " + host.stack().getHoverName().getString() + " drops",
-                    () -> select(key.toString())).active = !key.toString().equals("minecraft:empty");
+            Button block = button("blockTable", rx, top, host.font().width("Its block") + 10, 18, "Its block", "Open the table of what breaking " + host.stack().getHoverName().getString() + " drops",
+                    () -> select(key.toString()));
+            block.active = !key.toString().equals("minecraft:empty");
+            host.tools(search, show, drops, block);
         }
+        else
+            host.tools(search, show, drops);
 
         if (table != null)
             initTable();
@@ -238,7 +242,7 @@ public final class LootPanel extends WorkbenchPanel {
     }
 
     private void initTable() {
-        int x = rx + rw;
+        int x = rx + rw + 4;
         x -= 48;
         view("preview", x, 48, "Preview", View.PREVIEW, "Roll the table many times and see what comes out");
         x -= 34;
@@ -256,7 +260,7 @@ public final class LootPanel extends WorkbenchPanel {
     }
 
     private void view(String name, int x, int w, String label, View target, String tip) {
-        WorkbenchLook.picked(button("view." + name, x, bodyY, w, 14, label, tip, () -> setView(target)), view == target);
+        WorkbenchLook.picked(button("view." + name, x, bodyY, w, 16, label, tip, () -> setView(target)), view == target);
     }
 
     private void initActions() {
@@ -304,41 +308,45 @@ public final class LootPanel extends WorkbenchPanel {
     }
 
     private void initJson() {
-        int y = bodyY + 17;
-        MultiLineEditBox box = new MultiLineEditBox(host.font(), rx, y, rw - 8, formBottom - y, Component.literal("{ }"),
+        int y = bodyY + 19;
+        MultiLineEditBox box = new WorkbenchTextBox(host.font(), rx, y, rw + 4 - WorkbenchTextBox.BAR, formBottom - y, Component.literal("{ }"),
                 Component.literal("Loot table JSON"));
         box.setValue(jsonText);
+        ((WorkbenchTextBox) box).showStart();
         box.setValueListener(v -> jsonText = v);
         add("json", box);
     }
 
     private void initPreview() {
-        int y = bodyY + 17;
+        int y = bodyY + 19;
         int x = rx;
-        button("rolls", x, y, 64, 14, ROLLS[rollsIndex] + " rolls", "How many times to roll the table", () -> {
+        // Each as wide as the longest of its values, so none is cut and nothing moves.
+        int pad = 9 + WorkbenchLook.CYCLE_W, rollsW = host.font().width("10000 rolls") + pad;
+        int killerW = host.font().width("Other death") + pad, toolW = host.font().width("Bare hand") + pad;
+        cycle("rolls", x, y, rollsW, 18, ROLLS[rollsIndex] + " rolls", "How many times to roll the table", () -> {
             rollsIndex = (rollsIndex + 1) % ROLLS.length;
             requestPreview();
             refresh();
         });
-        x += 66;
+        x += rollsW + 2;
 
         if (selected.substring(selected.indexOf(':') + 1).startsWith("entities/")) {
-            button("killer", x, y, 76, 14, killer ? "Player kill" : "Other death", "Many drops need a player to have killed it", () -> {
+            cycle("killer", x, y, killerW, 18, killer ? "Player kill" : "Other death", "Many drops need a player to have killed it", () -> {
                 killer = !killer;
                 requestPreview();
                 refresh();
             });
-            x += 78;
+            x += killerW + 2;
         }
 
-        button("tool", x, y, 68, 14, tool ? "Held item" : "Bare hand",
+        cycle("tool", x, y, toolW, 18, tool ? "Held item" : "Bare hand",
                 "Roll as if broken or killed with what you hold (Silk Touch, Fortune, Looting), or with nothing", () -> {
                     tool = !tool;
                     requestPreview();
                     refresh();
                 });
-        x += 70;
-        button("roll", x, y, Math.min(40, rx + rw - x), 14, "Roll", "Roll again", this::requestPreview);
+        x += toolW + 2;
+        button("roll", x, y, Math.min(40, rx + rw + 4 - x), 18, "Roll", "Roll again", this::requestPreview);
     }
 
     // ---- the form ----
@@ -361,7 +369,12 @@ public final class LootPanel extends WorkbenchPanel {
 
         out.add(new Row(Kind.ADD_POOL, null, null, 0, "", "", 0));
         warnings.forEach(w -> out.add(Row.note(w, WorkbenchUi.WARN)));
-        out.add(Row.note("Global loot modifiers and LootJS can still change drops.", WorkbenchUi.MUTED));
+        String note = "Global loot modifiers and LootJS can still change drops.";
+
+        // One row per line, so the whole note shows on a narrow screen.
+        for (var line : host.font().getSplitter().splitLines(note, Math.max(60, rw - 2), net.minecraft.network.chat.Style.EMPTY))
+            out.add(Row.note(line.getString(), WorkbenchUi.MUTED));
+
         return out;
     }
 
@@ -406,7 +419,7 @@ public final class LootPanel extends WorkbenchPanel {
         JsonObject pool = row.obj();
         String k = row.key();
         numberBox(k + ".rolls", pool, "rolls", rx + 62, y, 40, "Times this pool is rolled: 3, or 1-3 for a random number");
-        numberBox(k + ".bonus", pool, "bonus_rolls", rx + 134, y, 30, "Bonus rolls: extra rolls per point of luck");
+        numberBox(k + ".bonus", pool, "bonus_rolls", rx + 136, y, 28, "Bonus rolls: extra rolls per point of luck");
         badge(rx + 167, y, LootModel.kept(pool));
         button(k + ".add", rx + rw - 68, y, 50, 14, "+ Entry", "Add an item to this pool", () -> {
             LootModel.attach(pool, "entries").add(LootModel.itemEntry());
@@ -673,6 +686,12 @@ public final class LootPanel extends WorkbenchPanel {
         Button b = Button.builder(Component.literal(label), x0 -> press.run()).bounds(x, y, w, h)
                 .tooltip(Tooltip.create(Component.literal(tip))).build();
         return add(key, b);
+    }
+
+    private Button cycle(String key, int x, int y, int w, int h, String label, String tip, Runnable press) {
+        Button b = button(key, x, y, w, h, label, tip, press);
+        WorkbenchLook.cycle(b, "");
+        return b;
     }
 
     private EditBox box(String key, int x, int y, int w, String value, String tip, Consumer<String> changed) {
@@ -1052,7 +1071,7 @@ public final class LootPanel extends WorkbenchPanel {
     }
 
     private int listTop() {
-        return bodyY + 1;
+        return bodyY + 2;
     }
 
     private int listVisible() {
@@ -1183,9 +1202,9 @@ public final class LootPanel extends WorkbenchPanel {
             boolean over = mouseX >= x && mouseX < x + leftW && mouseY >= y && mouseY < y + LIST_ROW;
 
             if (id.equals(selected))
-                WorkbenchUi.fill(g, x, y, x + leftW, y + LIST_ROW, 0x605078C0);
+                WorkbenchLook.pickedRow(g, x + 1, y, x + leftW - 1, y + LIST_ROW);
             else if (over)
-                WorkbenchUi.fill(g, x, y, x + leftW, y + LIST_ROW, WorkbenchUi.HOVER);
+                WorkbenchUi.fill(g, x + 1, y, x + leftW - 1, y + LIST_ROW, WorkbenchUi.HOVER);
 
             g.renderItem(LootLookup.icon(id, LootModel.string(row, "cat")), x + 2, y + 2);
             boolean mine = row.has("ours");
@@ -1202,26 +1221,26 @@ public final class LootPanel extends WorkbenchPanel {
         }
 
         String foot = total < 0 ? "Loading..." : total == 0 ? "No table matches." : total + (total == 1 ? " table" : " tables");
-        WorkbenchUi.text(g, font, foot, x + 2, bottom - 9, 0x808080);
+        WorkbenchUi.text(g, font, foot, x + 2, bottom - 10, 0x808080);
         return tip;
     }
 
     private WorkbenchUi.Tip renderHeader(GuiGraphics g, int mouseX, int mouseY) {
         var font = host.font();
-        int right = rx + rw - 119;
+        int right = rx + rw + 4 - 119;
 
         if (ours)
-            right = WorkbenchUi.tag(g, font, "Edited", right, bodyY + 1, WorkbenchUi.GOOD) - 3;
+            right = WorkbenchUi.tag(g, font, "Edited", right, bodyY + 3, WorkbenchUi.GOOD) - 3;
 
         if (unsaved)
-            right = WorkbenchUi.tag(g, font, "Unsaved", right, bodyY + 1, WorkbenchUi.WARN) - 3;
+            right = WorkbenchUi.tag(g, font, "Unsaved", right, bodyY + 3, WorkbenchUi.WARN) - 3;
         else if (!warnings.isEmpty())
-            right = WorkbenchUi.tag(g, font, "!", right, bodyY + 1, WorkbenchUi.WARN) - 3;
+            right = WorkbenchUi.tag(g, font, "!", right, bodyY + 3, WorkbenchUi.WARN) - 3;
 
         String name = WorkbenchUi.fit(font, LootLookup.title(selected), Math.max(20, right - rx));
-        WorkbenchUi.text(g, font, name, rx, bodyY + 3, 0xFFFFFF);
+        WorkbenchUi.text(g, font, name, rx + 1, bodyY + 4, WorkbenchUi.TITLE);
 
-        if (mouseX < rx || mouseX >= rx + rw - 119 || mouseY < bodyY || mouseY >= bodyY + 14)
+        if (mouseX < rx || mouseX >= rx + rw + 4 - 119 || mouseY < bodyY || mouseY >= bodyY + 14)
             return null;
 
         var tip = new WorkbenchUi.Tip().title(LootLookup.title(selected), WorkbenchUi.TITLE).field("From", LootLookup.subtitle(selected))
@@ -1233,7 +1252,7 @@ public final class LootPanel extends WorkbenchPanel {
     private WorkbenchUi.Tip renderForm(GuiGraphics g, int mouseX, int mouseY) {
         var font = host.font();
         WorkbenchUi.Tip tip = null;
-        int labelY = bodyY + 16;
+        int labelY = bodyY + 20;
         WorkbenchUi.text(g, font, "Entry", rx + 1, labelY, WorkbenchUi.MUTED);
         WorkbenchUi.text(g, font, "Weight", colX(5) - 6, labelY, WorkbenchUi.MUTED);
         WorkbenchUi.text(g, font, "Qual", colX(4) + 1, labelY, WorkbenchUi.MUTED);
@@ -1318,8 +1337,8 @@ public final class LootPanel extends WorkbenchPanel {
 
     private void renderPreview(GuiGraphics g) {
         var font = host.font();
-        int top = bodyY + 34, bottom = formBottom;
-        WorkbenchLook.inset(g, rx - 2, top - 2, rx + rw, bottom);
+        int top = bodyY + 43, bottom = formBottom;
+        WorkbenchLook.inset(g, rx, top - 3, rx + rw + 4, bottom);
 
         if (preview == null) {
             WorkbenchUi.text(g, font, previewFailed ? "Not rolled." : "Rolling...", rx + 2, top + 2, WorkbenchUi.MUTED);
@@ -1331,8 +1350,13 @@ public final class LootPanel extends WorkbenchPanel {
         int rolls = preview.get("rolls").getAsInt();
         String head = rolls + " rolls · " + percent(preview.get("empty").getAsDouble()) + " give nothing"
                 + (note.isEmpty() ? " · loot modifiers not included" : " · " + note);
-        WorkbenchUi.text(g, font, WorkbenchUi.fit(font, head, rw - 2), rx + 1, top, note.isEmpty() ? WorkbenchUi.MUTED : WorkbenchUi.WARN);
-        int listTop = top + 11;
+        int listTop = top + 1;
+
+        for (var line : font.split(net.minecraft.network.chat.Component.literal(head), rw - 2)) {
+            WorkbenchUi.text(g, font, line, rx + 3, listTop - 1, note.isEmpty() ? WorkbenchUi.MUTED : WorkbenchUi.WARN);
+            listTop += 10;
+        }
+
         int visible = Math.max(1, (bottom - listTop) / HINT_ROW);
         previewScroll = Math.max(0, Math.min(previewScroll, items.size() - visible));
 

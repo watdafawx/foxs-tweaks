@@ -290,6 +290,20 @@ block files go to `tags/block/`). Item mode is the default.
   The sidebar is a list of page names under group headings in every look (`initSidebar`, `WorkbenchNavButton`, headings
   drawn from `renderBackground`): one-colour 9x9 glyphs, not item pictures or button plates, which read as an inventory
   column. It is as wide as the longest name (82 at least from 700 GUI px); a screen too short for the headings leaves gaps.
+- **Every page is built from the same four parts**, top to bottom; put a new control in the part it belongs to:
+  1. Title bar (`top`): page name, then the picked item with *Inspect* and *Held*, and at the right *Auto*, *Reload* and the cog. The
+     page's subtitle (`headerSub`) shows only where it fits beside all of these.
+  2. Tool row (`contentTop`): the page's search box and filters. `row` / `addTools` place a row of buttons, `cycle` is a button with
+     up/down arrows that steps through values (`cycleW` = wide enough for the longest one), `hintFor` picks a hint that fits the box.
+  3. Body (`bodyTop` to `contentBottom`): rows end at `contentBottom`, the sunken frames 2 px lower. Broken has its list above and the details
+     below. Wrap explaining texts (`note`, `wrap`); whatever `WorkbenchUi.fit` may cut needs its full text in a tooltip.
+  4. Bottom bar (`actionBarY`): status line at the left, then the target file, Undo/Remove and the one blue main button
+     (`WorkbenchLook.primary`) at the right. Reserve the buttons' width with `bottomRightW`, or the status line runs under them.
+  Plug-in tabs get the same through `PanelHost`: `bodyTop()`, `tools(...)`, `actionBarY()`, `reserveBottomRight(...)`; its `contentBottom()`
+  is already the frames' end. Multi-line text boxes are `WorkbenchTextBox` (follows the theme, scroll bar `BAR` px outside its width).
+  The smallest size that must work is 480x270 (1080p at the workbench's GUI scale 4); `devLayoutProblems` lists overlaps there.
+- Pot crop's card always says what saving does (overrides the mod's file, the file's path, where it applies) above the harvest preview; the
+  card scrolls when that doesn't fit.
 - Looks (`client/WorkbenchLook`, pref `look`): Vanilla, Cartographer (`parchment`), Workbench, Bare; game textures only.
   `mixin/WorkbenchButtonSkinMixin` reskins buttons only while `WorkbenchLook.skinning(true)` wraps a workbench render.
   Draw sunken areas with `WorkbenchLook.inset`. Same four looks as effortless-building-multi's `HudLook`.

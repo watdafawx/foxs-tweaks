@@ -4,6 +4,7 @@ import io.github.watdafawx.foxui.KitEditBox;
 import com.google.gson.*;
 import java.util.*;
 import dev.watdafawx.foxstweaks.client.WorkbenchLook;
+import dev.watdafawx.foxstweaks.client.WorkbenchTextBox;
 import dev.watdafawx.foxstweaks.client.WorkbenchUi;
 import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import dev.watdafawx.foxstweaks.datawb.feature.TooltipRules;
@@ -62,7 +63,7 @@ public final class TooltipPanel extends WorkbenchPanel {
             button(under ? "Under name" : "At end", "Where: right under the item name, or at the end of the tooltip", x + third, y + 44, third - 2, () -> { under = !under; host.rebuild(); });
             button(shift ? "Shift only" : "Always", "When: always, or only while Shift is held", x + third * 2, y + 44, w - third * 2, () -> { shift = !shift; host.rebuild(); });
             int h = Math.max(16, host.contentBottom() - y - 102);
-            var edit = host.add(new MultiLineEditBox(host.font(), x, y + 66, w, h, Component.literal("Lines; &a green, &l bold"), Component.literal("Tooltip lines")));
+            var edit = host.add(new WorkbenchTextBox(host.font(), x, y + 66, w - WorkbenchTextBox.BAR, h, Component.literal("Lines; &a green, &l bold"), Component.literal("Tooltip lines")));
             edit.setCharacterLimit(16000); edit.setValue(text); edit.setValueListener(s -> text = s);
             box("Hide lines containing text", hide, x, host.contentBottom() - 18, w, s -> hide = s);
             int by = host.actionBarY(), bh = host.actionBarHeight(), right = host.left() + host.contentWidth();

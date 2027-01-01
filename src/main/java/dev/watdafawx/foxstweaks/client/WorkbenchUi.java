@@ -27,6 +27,9 @@ public final class WorkbenchUi {
     /** Panel and header row fills. */
     public static final int PANEL = 0x80000000, HEADER = 0x60303A4A, HOVER = 0x30FFFFFF, STRIPE = 0x14FFFFFF;
 
+    /** The Data Workbench's default look has no text shadows, like the rest of the kit; the other screens that draw with this keep theirs. */
+    static boolean flat;
+
     private WorkbenchUi() {
     }
 
@@ -35,7 +38,7 @@ public final class WorkbenchUi {
      * darkened until it reads, and loses the shadow that would smear it.
      */
     public static int text(GuiGraphics g, Font font, String s, int x, int y, int color, boolean shadow) {
-        return g.drawString(font, s, x, y, ink(color), shadow && !WorkbenchLook.light());
+        return g.drawString(font, s, x, y, ink(color), shadow && !flat && !WorkbenchLook.light());
     }
 
     public static int text(GuiGraphics g, Font font, String s, int x, int y, int color) {
@@ -43,7 +46,7 @@ public final class WorkbenchUi {
     }
 
     public static int text(GuiGraphics g, Font font, Component s, int x, int y, int color, boolean shadow) {
-        return g.drawString(font, s, x, y, ink(color), shadow && !WorkbenchLook.light());
+        return g.drawString(font, s, x, y, ink(color), shadow && !flat && !WorkbenchLook.light());
     }
 
     public static int text(GuiGraphics g, Font font, Component s, int x, int y, int color) {
@@ -51,7 +54,7 @@ public final class WorkbenchUi {
     }
 
     public static int text(GuiGraphics g, Font font, FormattedCharSequence s, int x, int y, int color, boolean shadow) {
-        return g.drawString(font, s, x, y, ink(color), shadow && !WorkbenchLook.light());
+        return g.drawString(font, s, x, y, ink(color), shadow && !flat && !WorkbenchLook.light());
     }
 
     public static int text(GuiGraphics g, Font font, FormattedCharSequence s, int x, int y, int color) {

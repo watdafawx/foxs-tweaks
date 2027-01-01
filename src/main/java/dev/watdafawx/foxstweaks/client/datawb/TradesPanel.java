@@ -286,7 +286,7 @@ public final class TradesPanel extends WorkbenchPanel {
             int third = innerW / 3;
             box(ref, 6, "Trade max uses", padX + 26, rowY[3], third - 30, 6);
             box(ref, 7, "Trade villager xp", padX + third + 16, rowY[3], third - 20, 5);
-            box(ref, 8, "Trade price multiplier", padX + 2 * third + 28, rowY[3], innerW - 2 * third - 28, 6);
+            box(ref, 8, "Trade price multiplier", padX + 2 * third + 32, rowY[3], innerW - 2 * third - 32, 6);
         }
 
         // Unified bottom bar actions, right-aligned.

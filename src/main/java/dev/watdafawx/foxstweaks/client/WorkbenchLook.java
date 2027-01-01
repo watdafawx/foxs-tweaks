@@ -128,6 +128,7 @@ public enum WorkbenchLook {
         }
     }
 
+    /** {@link #divider} turned upright. */
     public static void verticalDivider(GuiGraphics g, int x, int y, int h) {
         switch (current()) {
             case VANILLA -> theme().drawVerticalDivider(g, x, y, h);
@@ -181,15 +182,6 @@ public enum WorkbenchLook {
 
     /** The vanilla buttons that stand for the open view: vanilla has no such state. */
     private static final Set<AbstractButton> PICKED = Collections.newSetFromMap(new WeakHashMap<>());
-    /** The primary affirmative action on a page (Save, Fix all, Add all). */
-    private static Set<AbstractButton> primarySet;
-
-    private static Set<AbstractButton> primaryButtons() {
-        if (primarySet == null)
-            primarySet = Collections.newSetFromMap(new WeakHashMap<>());
-
-        return primarySet;
-    }
 
     /** One of a row of views: the open one is lit and takes no clicks, instead of looking like it is out of order. */
     public static void picked(AbstractButton b, boolean picked) {
@@ -201,55 +193,101 @@ public enum WorkbenchLook {
             PICKED.remove(b);
     }
 
-    /** Marks the page's primary affirmative action button so it stands out from secondary and disabled controls. */
+    /** Buttons that step through values, with the caption shown before the value. */
+    private static final java.util.Map<AbstractButton, String> CYCLES = new WeakHashMap<>();
+    private static final Set<AbstractButton> PRIMARY = Collections.newSetFromMap(new WeakHashMap<>());
+    /** Room for the mark of a {@link #cycle} button. */
+    public static final int CYCLE_W = 9;
+
+    /** A button whose label is a value and whose click picks the next one: it gets two small arrows, an action does not. */
+    public static void cycle(AbstractButton b, String caption) {
+        CYCLES.put(b, caption);
+    }
+
+    /** The page's main action, one per page. */
     public static <T extends AbstractButton> T primary(T b) {
-        primaryButtons().add(b);
+        PRIMARY.add(b);
         return b;
     }
+
+    /** The picked row of a list: tinted, with a light-blue edge on its left. Corners, like {@code GuiGraphics.fill}. */
+    public static void pickedRow(GuiGraphics g, int x1, int y1, int x2, int y2) {
+        g.fill(x1, y1, x2, y2, light() ? 0x704A90D0 : 0x804A78A8);
+        g.fill(x1, y1, x1 + 2, y2, current() == VANILLA ? theme().btnSelectedBg : 0xFFE0E0E0);
+    }
+
 
     /** A vanilla widget button drawn in the current look, with its own label. */
     public static void button(GuiGraphics g, Font font, AbstractButton b) {
         boolean hovered = b.active && b.isHoveredOrFocused();
-        boolean picked = PICKED.contains(b), prim = primaryButtons().contains(b) && !picked, live = b.active || picked;
+        boolean picked = PICKED.contains(b), live = b.active || picked;
+        boolean primary = PRIMARY.contains(b) && b.active && !picked;
+
+        if (primary && current() == VANILLA)
+            theme().drawPrimaryButton(g, b.getX(), b.getY(), b.getWidth(), b.getHeight(), true, hovered);
+        else
+            button(g, b.getX(), b.getY(), b.getWidth(), b.getHeight(), live, hovered, picked || primary);
+
         Component text = b.getMessage();
         String raw = text.getString();
-        String s = WorkbenchUi.fit(font, raw, b.getWidth() - 4);
+        String caption = CYCLES.get(b);
+        int room = b.getWidth() - 4;
+
+        if (caption != null) {
+            room -= CYCLE_W;
+
+            // The value matters more than its caption.
+            if (font.width(caption + raw) > room)
+                caption = "";
+        }
+
+        String s = WorkbenchUi.fit(font, raw, caption == null ? room : room - font.width(caption));
+        int left = caption == null ? b.getX() + (b.getWidth() - font.width(s)) / 2 : b.getX() + 5;
 
         if (current() == VANILLA) {
             GuiKitTheme t = theme();
-
-            if (prim && b.active) {
-                t.drawPrimaryButton(g, b.getX(), b.getY(), b.getWidth(), b.getHeight(), true, hovered);
-                int tx = b.getX() + (b.getWidth() - font.width(s)) / 2;
-                int ty = t.buttonTextY(b.getY(), b.getHeight(), true, hovered);
-                g.drawString(font, s, tx, ty, t.btnPrimaryText, false);
-                return;
-            }
-
-            t.drawButtonBg(g, b.getX(), b.getY(), b.getWidth(), b.getHeight(), live, hovered, picked);
             int bg = picked ? t.btnSelectedBg : !b.active ? t.btnDisabledBg : (hovered ? t.btnHoverBg : t.btnBg);
-            int color = picked ? t.btnSelectedText : !b.active ? t.btnDisabledText : (hovered ? t.btnHoverText : t.btnText);
+            int color = primary ? t.btnPrimaryText : picked ? t.btnSelectedText : !b.active ? t.btnDisabledText : (hovered ? t.btnHoverText : t.btnText);
             TextColor styled = text.getStyle().getColor();
 
             if (live && styled != null)
                 color = GuiKitTheme.ensureContrast(0xFF000000 | styled.getValue(), bg, 4.8);
 
-            int tx = b.getX() + (b.getWidth() - font.width(s)) / 2;
             int ty = t.buttonTextY(b.getY(), b.getHeight(), live, hovered);
-            g.drawString(font, s, tx, ty, color, false);
+
+            if (caption != null) {
+                int faint = b.active ? GuiKitTheme.ensureContrast(t.muted, bg, 4.6) : color;
+                g.drawString(font, caption, left, ty, faint, false);
+                left += font.width(caption);
+                arrows(g, b.getX() + b.getWidth() - 10, ty, faint);
+            }
+
+            g.drawString(font, s, left, ty, color, false);
             return;
         }
 
-        button(g, b.getX(), b.getY(), b.getWidth(), b.getHeight(), live, hovered, picked || (prim && b.active));
-        int color = live ? 0xFFFFFFFF : 0xFF888888;
-        int tx = b.getX() + (b.getWidth() - font.width(s)) / 2;
+        int color = live ? 0xFFFFFFFF : 0xFFA0A0A0;
         int ty = b.getY() + (b.getHeight() - 8) / 2;
+
+        if (caption != null) {
+            g.drawString(font, caption, left, ty, 0xFFB0B0B0, false);
+            left += font.width(caption);
+            arrows(g, b.getX() + b.getWidth() - 10, ty, 0xFFB0B0B0);
+        }
 
         // The label keeps its own style (the gold "Reload*") unless it had to be cut.
         if (s.equals(raw))
-            g.drawString(font, text, tx, ty, color, false);
+            g.drawString(font, text, left, ty, color, false);
         else
-            g.drawString(font, s, tx, ty, color, false);
+            g.drawString(font, s, left, ty, color, false);
+    }
+
+    /** One arrow up, one down, 5 px wide and as high as the text beside them. */
+    private static void arrows(GuiGraphics g, int x, int y, int color) {
+        for (int i = 0; i < 3; i++) {
+            g.fill(x + 2 - i, y + i, x + 3 + i, y + 1 + i, color);
+            g.fill(x + i, y + 4 + i, x + 5 - i, y + 5 + i, color);
+        }
     }
 
     private static void board(GuiGraphics g, ResourceLocation wood, int x, int y, int w, int h) {

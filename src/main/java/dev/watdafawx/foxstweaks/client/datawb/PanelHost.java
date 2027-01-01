@@ -2,6 +2,7 @@ package dev.watdafawx.foxstweaks.client.datawb;
 
 import com.google.gson.JsonObject;
 
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.client.gui.components.events.GuiEventListener;
@@ -21,6 +22,12 @@ public interface PanelHost {
     int contentTop();
 
     int contentBottom();
+
+    /** Where lists and editors start, under the tool row. */
+    int bodyTop();
+
+    /** Places the tool row's widgets, first to last; the first takes what the others leave, null is a wider gap. Add them yourself. */
+    void tools(AbstractWidget first, AbstractWidget... rest);
 
     /** Top y and height of the unified bottom bar (status left, write/page actions right). */
     int actionBarY();
