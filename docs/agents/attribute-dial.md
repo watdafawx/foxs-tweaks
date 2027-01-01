@@ -29,7 +29,8 @@ Rules that are easy to break:
 - **Hover tooltip** on a list row (`tooltipFor`): current, base, min/max, every modifier of the client player's own
   `AttributeInstance` (ours excluded, id + signed amount, capped at 12) and our dial line. Apothic's panel does the same with
   item icons; modifiers here only carry an id, so no icon.
-- **Search** is substring per word, else letters in order; **Hide unchanged** hides rows where `gear == base` and the
+- **Search** is substring per word over name and id; only when no row matches that, letters in order over the name
+  alone (over the ids it matches almost anything). **Hide unchanged** hides rows where `gear == base` and the
   dial is untouched (Apothic's own panel hides `base == value`).
 - **Bookmarks and remembered state** (`client/AttributeDialPrefs`, client config section `attributeDial`: `dialBookmarks`,
   `dialLastAttribute`, `dialHideUnchanged`, `dialBookmarkedOnly`). A star at the left of every list row bookmarks that

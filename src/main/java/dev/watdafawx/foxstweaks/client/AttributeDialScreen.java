@@ -2,6 +2,7 @@ package dev.watdafawx.foxstweaks.client;
 
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -217,6 +218,8 @@ public class AttributeDialScreen extends Screen implements KitScaled {
         shown.clear();
         String[] words = search == null ? new String[0] : search.getValue().toLowerCase(Locale.ROOT).trim().split("\\s+");
 
+        List<Row> listed = new ArrayList<>();
+
         for (Row row : rows) {
             if (AttributeDialPrefs.bookmarkedOnly() && !AttributeDialPrefs.isBookmarked(row.id()))
                 continue;
@@ -224,16 +227,20 @@ public class AttributeDialScreen extends Screen implements KitScaled {
             if (AttributeDialPrefs.hideUnchanged() && row.entry().ratio() >= 1.0 && Math.abs(row.entry().gear() - row.entry().base()) < 1e-9)
                 continue;
 
-            boolean ok = true;
-            for (String word : words)
-                if (!word.isEmpty() && !matches(word, row.hay())) {
-                    ok = false;
-                    break;
-                }
-
-            if (ok)
-                shown.add(row);
+            listed.add(row);
         }
+
+        for (Row row : listed)
+            if (Arrays.stream(words).allMatch(row.hay()::contains))
+                shown.add(row);
+
+        // Letters in order only when nothing holds the words as typed: over the long ids it would match almost anything.
+        if (shown.isEmpty())
+            for (Row row : listed) {
+                String name = row.name().getString().toLowerCase(Locale.ROOT);
+                if (Arrays.stream(words).allMatch(word -> inOrder(word, name)))
+                    shown.add(row);
+            }
 
         scroll = Mth.clamp(scroll, 0, maxScroll());
 
@@ -252,11 +259,8 @@ public class AttributeDialScreen extends Screen implements KitScaled {
         }
     }
 
-    /** Substring first; otherwise the letters in order ("blkrng" finds "block interaction range"). */
-    static boolean matches(String word, String hay) {
-        if (hay.contains(word))
-            return true;
-
+    /** The letters in order, gaps allowed ("blkrng" finds "block interaction range"). */
+    private static boolean inOrder(String word, String hay) {
         int at = 0;
         for (int i = 0; i < word.length(); i++) {
             at = hay.indexOf(word.charAt(i), at);

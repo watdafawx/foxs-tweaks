@@ -97,6 +97,9 @@ public final class AttributeDialCheck {
             check("search finds block interaction range", shown.contains(REACH), shown.toString());
             check("search hides the rest", shown.stream().allMatch(id -> id.toString().contains("interaction") || id.toString().contains("range")),
                     shown.toString());
+            s.devSearch("step");
+            var step = s.devShown();
+            check("a typed word beats letters in order", !step.isEmpty() && step.stream().allMatch(id -> id.toString().contains("step")), step.toString());
             s.devSearch("blkrng");
             check("letters-in-order search finds reach", s.devShown().contains(REACH), s.devShown().toString());
             var tip = s.devTooltip(REACH);
