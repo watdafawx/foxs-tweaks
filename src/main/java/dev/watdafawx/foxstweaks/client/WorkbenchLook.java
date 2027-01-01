@@ -128,6 +128,15 @@ public enum WorkbenchLook {
         }
     }
 
+    public static void verticalDivider(GuiGraphics g, int x, int y, int h) {
+        switch (current()) {
+            case VANILLA -> theme().drawVerticalDivider(g, x, y, h);
+            case PARCHMENT -> g.fill(x, y, x + 1, y + h, 0xFF8A6A40);
+            case WORKBENCH -> tile(g, SPRUCE, x, y, 2, h, 0, 0, 16, 16, 16);
+            case BARE -> g.fill(x, y, x + 1, y + h, 0x40FFFFFF);
+        }
+    }
+
     /** A sunken area: a list, a preview, a column. Corners, like {@code GuiGraphics.fill}. */
     public static void inset(GuiGraphics g, int x1, int y1, int x2, int y2) {
         if (current() == VANILLA) {

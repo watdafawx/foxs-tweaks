@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.193.4
+
+- Data Workbench: the sidebar lists the pages by name under Item, Data, World and Fix, with plain one-colour icons.
+
 ## 1.193.3
 
 - Magnet and Wires filter boxes: autocorrect no longer changes what you add or the name you save.

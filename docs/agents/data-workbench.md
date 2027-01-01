@@ -286,8 +286,10 @@ block files go to `tags/block/`). Item mode is the default.
 ## Frame (sidebar, item grid, context column, looks)
 
 - `DataWorkbenchScreen.layout()` sets `px`/`pw` to the open tab's column; every tab lays out inside them. Below 700 GUI px
-  wide the sidebar is icons only; with no room for a grid column, *Search* shows the grid instead of the tab.
-  In the Vanilla look the sidebar is a Fox UI `KitRail` of `KitRailButton`s (kit buttons in a recessed gutter, built in `initSidebar`, drawn from `renderBackground`; icon-only is 28 px wide with 24 px plates, labelled 82). The other looks still use `WorkbenchNavButton`. `devPressNav` and the layout checks accept both.
+  wide and with no room for a grid column, *Search* shows the grid instead of the tab.
+  The sidebar is a list of page names under group headings in every look (`initSidebar`, `WorkbenchNavButton`, headings
+  drawn from `renderBackground`): one-colour 9x9 glyphs, not item pictures or button plates, which read as an inventory
+  column. It is as wide as the longest name (82 at least from 700 GUI px); a screen too short for the headings leaves gaps.
 - Looks (`client/WorkbenchLook`, pref `look`): Vanilla, Cartographer (`parchment`), Workbench, Bare; game textures only.
   `mixin/WorkbenchButtonSkinMixin` reskins buttons only while `WorkbenchLook.skinning(true)` wraps a workbench render.
   Draw sunken areas with `WorkbenchLook.inset`. Same four looks as effortless-building-multi's `HudLook`.

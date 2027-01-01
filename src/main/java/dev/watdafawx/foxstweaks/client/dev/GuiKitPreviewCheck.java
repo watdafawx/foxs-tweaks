@@ -611,10 +611,9 @@ public final class GuiKitPreviewCheck {
         previewScreen(beforeMode, "data-workbench", () -> {
             previewWorkbench = new DataWorkbenchScreen(new ItemStack(Items.DIAMOND_SWORD), null);
             Minecraft.getInstance().setScreen(previewWorkbench);
-            // Rail shot: the cursor rests on the 6th plate of the rail (hover lift).
-            previewWorkbench.children().stream().filter(c -> c instanceof io.github.watdafawx.foxui.KitRailButton).skip(5).findFirst()
-                    .ifPresent(c -> DataWorkbenchScreen.devHover(((io.github.watdafawx.foxui.KitRailButton) c).getX() + 8,
-                            ((io.github.watdafawx.foxui.KitRailButton) c).getY() + 6));
+            // Sidebar shot: the cursor rests on the 6th entry.
+            previewWorkbench.children().stream().filter(c -> c instanceof Button && previewWorkbench.devFrameWidget(c)).skip(5).findFirst()
+                    .ifPresent(c -> DataWorkbenchScreen.devHover(((Button) c).getX() + 8, ((Button) c).getY() + 6));
         }, 16);
         add(1, () -> DataWorkbenchScreen.devHover(-1, -1));
         previewScreen(beforeMode, "recipe-studio", () -> {

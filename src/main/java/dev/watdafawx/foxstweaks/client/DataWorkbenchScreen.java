@@ -5,6 +5,7 @@ import io.github.watdafawx.foxui.KitScaled;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 
 import com.google.gson.JsonArray;
@@ -18,8 +19,6 @@ import dev.watdafawx.foxstweaks.client.datawb.WorkbenchPanels;
 import io.github.watdafawx.foxui.KitEditBox;
 import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitIconButton;
-import io.github.watdafawx.foxui.KitRail;
-import io.github.watdafawx.foxui.KitRailButton;
 import dev.watdafawx.foxstweaks.client.search.SearchWords;
 import dev.watdafawx.foxstweaks.datawb.DataWorkbenchNetwork;
 import net.minecraft.ChatFormatting;
@@ -1517,7 +1516,8 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     }
 
     private void initRecipes() {
-        listW = Math.max(150, Math.min(230, (int) (pw * 0.45)));
+        int minList = Math.min(pw - 186, 42 + font.width("Rules") + 8 + font.width("search id, type, result") + 14);
+        listW = Math.max(Math.max(150, minList), Math.min(230, (int) (pw * 0.45)));
         listX = px;
         rx = px + listW + 8;
         rw = pw - listW - 8;
@@ -4875,8 +4875,39 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         WorkbenchLook.frame(g, width, height);
 
-        if (rail != null)
-            rail.render(g);
+        boolean vanilla = WorkbenchLook.current() == WorkbenchLook.VANILLA;
+        var theme = vanilla ? WorkbenchLook.theme() : null;
+        int headColor = vanilla ? (theme.dark ? 0xFF848B9D : 0xFF666C7A) : 0xFF9EA6BC;
+        int ruleDark = vanilla ? (theme.dark ? 0x58000000 : 0x38000000) : 0x30FFFFFF;
+        int ruleLight = vanilla ? (theme.dark ? 0x1EFFFFFF : 0x58FFFFFF) : 0;
+
+        for (var head : navHeads) {
+            String label = head.getKey();
+            int hy = head.getValue();
+
+            if (label.isEmpty()) {
+                if (hy > contentTop + 2) {
+                    g.fill(margin + 3, hy, margin + railW - 1, hy + 1, ruleDark);
+                    if (ruleLight != 0)
+                        g.fill(margin + 3, hy + 1, margin + railW - 1, hy + 2, ruleLight);
+                }
+            }
+            else {
+                int lx = margin + 3;
+                g.drawString(font, label, lx, hy, headColor, false);
+                int rx = lx + font.width(label) + 4;
+                int ry = hy + 3;
+                if (rx < margin + railW - 2) {
+                    g.fill(rx, ry, margin + railW - 1, ry + 1, ruleDark);
+                    if (ruleLight != 0)
+                        g.fill(rx, ry + 1, margin + railW - 1, ry + 2, ruleLight);
+                }
+            }
+        }
+
+        // Beveled vertical divider separating the sidebar from the workspace, flush from header bar to bottom frame.
+        int divTop = contentTop - 5;
+        WorkbenchLook.verticalDivider(g, margin + railW + 3, divTop, Math.max(0, height - 6 - divTop));
     }
 
     private void renderInspect(GuiGraphics g) {
@@ -5197,8 +5228,11 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         top = 7;
         contentTop = top + 29;
         contentBottom = height - 30;
-        railW = width < 700 ? (WorkbenchLook.current() == WorkbenchLook.VANILLA ? 28 : 22) : 82;
-        int x = margin + railW + 6;
+        // Wide enough for the longest page name: 82 where there is room to spare, no more than it needs on a small screen.
+        int names = Math.max(font.width("Search"), navs().stream().mapToInt(n -> font.width(n.name())).max().orElse(0));
+        int fitted = WorkbenchNavButton.TEXT_X + names + WorkbenchNavButton.TEXT_END;
+        railW = width < 700 ? fitted : Math.max(82, fitted);
+        int x = margin + railW + 9;
         int room = width - margin - x;
         int want = Math.max(100, Math.min(240, (int) (room * 0.26F)));
         gridW = room - want - 6 >= 440 ? want : room - 446 >= 100 ? room - 446 : 0;
@@ -5218,7 +5252,6 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     }
 
     private KitDisplayMenu display;
-    private KitRail rail;
 
     private void initHeader() {
         int autoW = Math.max(44, font.width("Auto: off") + 8);
@@ -5279,24 +5312,24 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         addRenderableWidget(reloadButton);
     }
 
-    private record Nav(String group, int tab, String name, String tip, net.minecraft.world.item.Item icon) {
+    private record Nav(String group, int tab, String name, String tip) {
     }
 
     private List<Nav> navs() {
         List<Nav> out = new ArrayList<>(List.of(
-                new Nav("Item", TAB_INSPECT, "Inspect", "Everything about the picked item", Items.SPYGLASS),
-                new Nav("Item", TAB_CROP, "Pot crop", "Botany Pots crop of the item", Items.FLOWER_POT),
-                new Nav("Data", TAB_RECIPES, "Recipes", "Browse recipes, see what scripts changed, edit or add them", Items.CRAFTING_TABLE),
-                new Nav("Data", TAB_TAGS, "Tags", "Put items from different mods under one tag", Items.NAME_TAG),
-                new Nav("Data", panelTab("loot"), "Loot", "Loot tables of entities, blocks and containers", Items.CHEST),
-                new Nav("World", panelTab("trades"), "Trades", "Villager and wandering trader offers", Items.EMERALD)));
+                new Nav("Item", TAB_INSPECT, "Inspect", "Everything about the picked item"),
+                new Nav("Item", TAB_CROP, "Pot crop", "Botany Pots crop of the item"),
+                new Nav("Data", TAB_RECIPES, "Recipes", "Browse recipes, see what scripts changed, edit or add them"),
+                new Nav("Data", TAB_TAGS, "Tags", "Put items from different mods under one tag"),
+                new Nav("Data", panelTab("loot"), "Loot", "Loot tables of entities, blocks and containers"),
+                new Nav("World", panelTab("trades"), "Trades", "Villager and wandering trader offers")));
 
         if (marketLoaded())
-            out.add(new Nav("World", TAB_MARKET, "Market", "The Farming for Blockheads market", Items.GOLD_INGOT));
+            out.add(new Nav("World", TAB_MARKET, "Market", "The Farming for Blockheads market"));
 
-        out.add(new Nav("World", panelTab("tooltips"), "Tooltips", "Add, replace or hide item tooltip lines", Items.WRITABLE_BOOK));
-        out.add(new Nav("Fix", TAB_MISSING, "Missing", "Seeds and plants that do not grow in a Botany Pot yet", Items.WHEAT_SEEDS));
-        out.add(new Nav("Fix", TAB_BROKEN, "Broken", "Recipe files that fail to load, with suggested fixes", Items.BARRIER));
+        out.add(new Nav("World", panelTab("tooltips"), "Tooltips", "Add, replace or hide item tooltip lines"));
+        out.add(new Nav("Fix", TAB_MISSING, "Missing", "Seeds and plants that do not grow in a Botany Pot yet"));
+        out.add(new Nav("Fix", TAB_BROKEN, "Broken", "Recipe files that fail to load, with suggested fixes"));
         return out;
     }
 
@@ -5308,65 +5341,61 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         return TAB_INSPECT;
     }
 
+    /** Where each sidebar group starts: its divider's y, and its name (empty on a screen too short for names). */
+    private final List<Map.Entry<String, Integer>> navHeads = new ArrayList<>();
+
     private void initSidebar() {
         List<Nav> navs = navs();
-        boolean text = railW > 40;
         boolean items = gridW == 0;
-        int free = contentBottom - contentTop + 6;
-        int groups = 3;
+        // Sidebar spans down to the bottom panel frame (nothing renders below it in the left column).
+        int sidebarBottom = height - 8;
+        int startY = contentTop - 2;
+        int free = sidebarBottom - startY;
+        int groups = (int) navs.stream().map(Nav::group).distinct().count();
         int count = navs.size() + (items ? 1 : 0);
-        rail = null;
+        int maxRowH = width < 700 ? 14 : 15;
+        int headH = width < 700 ? 15 : 17;
 
-        if (WorkbenchLook.current() == WorkbenchLook.VANILLA) {
-            // Kit rail: every entry is a button plate in a recessed gutter (room: 2 px rim + room each end, 1 px between plates).
-            int plateH = Math.min(24, (free - 2 * KitRail.INSET - (count - 1) * KitRail.GAP - groups * 4) / count);
-            rail = new KitRail(WorkbenchLook::theme, KitRail.Orientation.VERTICAL, margin, contentTop, railW, KitRail.Edge.RIGHT);
+        if ((free - groups * headH) / count < 12)
+            headH = 12;
 
-            if (items) {
-                addRenderableWidget(rail.add(KitRailButton.item(WorkbenchLook::theme, 0, 0, 0, 0, new ItemStack(Items.COMPASS),
-                        Component.literal("Search"), Component.literal(text ? "Search every item" : "Search: Search every item"),
-                        b -> {
-                            gridOpen = !gridOpen;
-                            rebuildWidgets();
-                        }).setSelected(gridOpen).setShowLabel(text), plateH));
-                rail.gap(4);
-            }
+        if ((free - groups * headH) / count < 11)
+            headH = 5;
 
-            String railGroup = navs.get(0).group();
-
-            for (Nav n : navs) {
-                if (!n.group().equals(railGroup))
-                    rail.gap(4);
-
-                railGroup = n.group();
-                addRenderableWidget(rail.add(KitRailButton.item(WorkbenchLook::theme, 0, 0, 0, 0, new ItemStack(n.icon()),
-                        Component.literal(n.name()), Component.literal(text ? n.tip() : n.name() + ": " + n.tip()),
-                        b -> setTab(n.tab())).setSelected(tab == n.tab() && !(items && gridOpen)).setShowLabel(text), plateH));
-            }
-            return;
-        }
-
-        int rowH = Math.min(20, (free - groups * 4) / count);
-        int y = contentTop;
+        int rowH = Math.min(maxRowH, (free - groups * headH) / count);
+        int y = startY;
+        navHeads.clear();
 
         if (items) {
-            addRenderableWidget(new WorkbenchNavButton(margin, y, railW, rowH, "Search", "Search every item",
-                    new ItemStack(Items.COMPASS), text, gridOpen, b -> {
-                        gridOpen = !gridOpen;
-                        rebuildWidgets();
-                    }));
-            y += rowH + 4;
+            addRenderableWidget(new WorkbenchNavButton(margin, y, railW, rowH, "Search", "Search every item", gridOpen, b -> {
+                gridOpen = !gridOpen;
+                rebuildWidgets();
+            }));
+            y += rowH;
         }
 
-        String group = navs.get(0).group();
+        String group = "";
+        boolean firstGroup = true;
 
         for (Nav n : navs) {
-            if (!n.group().equals(group))
-                y += 4;
+            if (!n.group().equals(group)) {
+                group = n.group();
 
-            group = n.group();
-            addRenderableWidget(new WorkbenchNavButton(margin, y, railW, rowH, n.name(), n.tip(), new ItemStack(n.icon()),
-                    text, tab == n.tab() && !(items && gridOpen), b -> setTab(n.tab())));
+                if (headH > 5) {
+                    int topPad = firstGroup && !items ? 1 : headH - 10;
+                    navHeads.add(Map.entry(group.toUpperCase(Locale.ROOT), y + topPad));
+                    y += firstGroup && !items ? 11 : headH;
+                }
+                else {
+                    navHeads.add(Map.entry("", y + 2));
+                    y += headH;
+                }
+
+                firstGroup = false;
+            }
+
+            addRenderableWidget(new WorkbenchNavButton(margin, y, railW, rowH, n.name(), n.tip(),
+                    tab == n.tab() && !(items && gridOpen), b -> setTab(n.tab())));
             y += rowH;
         }
     }
@@ -6715,7 +6744,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     /** Widgets that stick out of the screen, overlap each other, or labels wider than their button. */
     public boolean devPressNav(String name) {
         for (var c : children())
-            if (c instanceof Button b && (b instanceof WorkbenchNavButton || b instanceof KitRailButton) && b.getMessage().getString().equals(name)) {
+            if (c instanceof Button b && b instanceof WorkbenchNavButton && b.getMessage().getString().equals(name)) {
                 b.onPress();
                 return true;
             }
@@ -6725,7 +6754,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
     /** True for the frame's own widgets (sidebar, item grid, context column), which sit outside every tab. */
     public boolean devFrameWidget(Object widget) {
-        return widget instanceof WorkbenchNavButton || widget instanceof KitRailButton || widget == grid || widget == gridSearch || widget == context;
+        return widget instanceof WorkbenchNavButton || widget == grid || widget == gridSearch || widget == context;
     }
 
     public List<String> devLayoutProblems() {
@@ -6739,7 +6768,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             if (a.getX() < 0 || a.getY() < 0 || a.getX() + a.getWidth() > width || a.getY() + a.getHeight() > height)
                 out.add("off screen: " + a.getMessage().getString() + " " + a.getRectangle());
 
-            if (a instanceof Button && !(a instanceof WorkbenchNavButton) && !(a instanceof KitRailButton) && !(a instanceof KitIconButton) && font.width(a.getMessage()) > a.getWidth() - 4)
+            if (a instanceof Button && !(a instanceof WorkbenchNavButton) && !(a instanceof KitIconButton) && font.width(a.getMessage()) > a.getWidth() - 4)
                 out.add("label cut: " + a.getMessage().getString() + " (" + font.width(a.getMessage()) + " > " + (a.getWidth() - 4) + ")");
 
             for (int j = i + 1; j < widgets.size(); j++) {
