@@ -18,18 +18,22 @@ import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Action;
 import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Dest;
 import dev.watdafawx.foxstweaks.magnet.MagnetFilter;
 import dev.watdafawx.foxstweaks.magnet.MagnetHandler;
+import dev.watdafawx.foxstweaks.magnet.MagnetMenu;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import dev.watdafawx.foxstweaks.magnet.MagnetSettings;
 import dev.watdafawx.foxstweaks.magnet.MagnetZones;
 import dev.watdafawx.foxstweaks.magnet.Rule;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -38,6 +42,8 @@ import net.minecraft.world.phys.AABB;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.network.connection.ConnectionType;
+import net.neoforged.neoforge.network.payload.AdvancedOpenScreenPayload;
 
 /**
  * Dev-only headless check of what the item magnet and the Magnetar do ({@code magnet/*}): {@code runMagnetCheck}. Items are dropped around a
@@ -258,14 +264,47 @@ public final class MagnetCheck {
         STEPS.start();
     }
 
-    /** The key's way to the menu and a zone sent back from it, up to where the client takes over. */
+    /** What a client would open from what the server sent it. */
+    private static List<MagnetMenu> opened(ServerPlayer p) {
+        return STEPS.told(AdvancedOpenScreenPayload.class).stream().map(open -> (MagnetMenu) open.menuType().create(open.windowId(), p.getInventory(),
+                new RegistryFriendlyByteBuf(Unpooled.wrappedBuffer(open.additionalData()), p.registryAccess(), ConnectionType.NEOFORGE))).toList();
+    }
+
+    /** The key's way to the menu, whose slots are the inventory's but for the magnet itself, and a zone sent back from it. */
     private static void menuSteps() {
-        onServer(5, p -> STEPS.told(MagnetNetwork.State.class));
+        onServer(5, p -> opened(p));
         STEPS.send(10, () -> new MagnetNetwork.Key(true));
         onServer(2, p -> {
-            var told = STEPS.told(MagnetNetwork.State.class);
-            check("menu: Shift + key sends the settings to open it with", told.size() == 1 && told.getFirst().open() && !told.getFirst().held()
-                    && told.getFirst().settings().equals(MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get())), told.toString());
+            var told = opened(p);
+            check("menu: Shift + key opens it with the settings", told.size() == 1 && p.containerMenu instanceof MagnetMenu && !told.getFirst().magnet.held()
+                    && told.getFirst().magnet.settings().equals(MagnetHandler.findEquipped(p).get(FoxsTweaksComponents.MAGNET.get())), told.toString());
+        });
+        onServer(2, p -> {
+            int hand = p.getInventory().selected, hotbar = 27 + hand, other = (hand + 1) % 9;
+            ItemStack was = p.getMainHandItem().copy(), next = p.getInventory().getItem(other).copy();
+            p.getInventory().setItem(hand, new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get()));
+            p.getInventory().setItem(other, new ItemStack(Items.STICK, 3));
+            MagnetNetwork.sendState(p, true, true);
+            var menu = p.containerMenu;
+            menu.clicked(hotbar, 0, ClickType.PICKUP, p);
+            menu.clicked(hotbar, 1, ClickType.THROW, p);
+            menu.clicked(hotbar, other, ClickType.SWAP, p);
+            menu.clicked(27 + other, hand, ClickType.SWAP, p);
+            check("menu: the magnet in hand cannot be taken out of it", p.getMainHandItem().is(FoxsTweaksItems.ITEM_MAGNET.get()) && menu.getCarried().isEmpty()
+                    && p.getInventory().getItem(other).getCount() == 3 && opened(p).getLast().magnet.held(), p.getMainHandItem() + ", on the mouse " + menu.getCarried());
+            menu.clicked(27 + other, 0, ClickType.QUICK_MOVE, p);
+            check("menu: Shift moves nothing", p.getInventory().getItem(other).getCount() == 3, p.getInventory().getItem(other).toString());
+            menu.clicked(27 + other, 0, ClickType.PICKUP, p);
+            check("menu: any other item can be picked up", menu.getCarried().is(Items.STICK), menu.getCarried().toString());
+            p.closeContainer();
+            check("menu: closing puts it back", p.getInventory().countItem(Items.STICK) >= 3 && p.containerMenu == p.inventoryMenu, p.containerMenu.toString());
+            p.getInventory().clearOrCountMatchingItems(s -> s.is(Items.STICK), -1, p.inventoryMenu.getCraftSlots());
+            p.getInventory().setItem(hand, was);
+            p.getInventory().setItem(other, next);
+            MagnetNetwork.sendState(p, true, true);
+            check("menu: it stays while there is a magnet to set", p.containerMenu.stillValid(p), "invalid");
+            p.closeContainer();
+            STEPS.told(MagnetNetwork.State.class);
         });
         STEPS.send(2, () -> new MagnetNetwork.EditZone(false, false, new MagnetZones.Zone(new java.util.UUID(1, 1), net.minecraft.world.level.Level.OVERWORLD,
                 home.offset(10, 0, 0), home.offset(14, 2, 4), false, "Farm")));
@@ -273,7 +312,7 @@ public final class MagnetCheck {
             var zones = MagnetZones.get(p.server).visibleTo(p.getUUID());
             var told = STEPS.told(MagnetNetwork.State.class);
             check("menu: a new zone belongs to who sent it, and comes back", zones.size() == 1 && zones.getFirst().owner().equals(p.getUUID())
-                    && zones.getFirst().name().equals("Farm") && told.size() == 1 && !told.getFirst().open() && told.getFirst().zones().equals(zones),
+                    && zones.getFirst().name().equals("Farm") && told.size() == 1 && told.getFirst().zones().equals(zones),
                     zones + " " + told);
             zones.forEach(z -> MagnetZones.get(p.server).remove(z, p.getUUID(), false));
         });

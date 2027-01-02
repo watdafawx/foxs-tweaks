@@ -1,6 +1,6 @@
 # Item Magnet
 
-Scope: `magnet/*`, `client/Magnet{Window,Client,Screen,Hud,HudScreen}`, `client/{MagnetarScreen,OutputsPanel,AreaEditor,Stepper,TextButton,FilterPanel,ItemButton,ZoneAdjuster}`, `client/MagnetBlockerPicker`, `dev/Magnet{World,Check,RulesCheck}`, `client/dev/{MagnetUi,MagnetUiCheck,MagnetarUiCheck,MagnetShow}`. Split out of [AGENTS.md](../../AGENTS.md), which holds the
+Scope: `magnet/*`, `client/Magnet{Window,Client,Screen,Hud,HudScreen}`, `client/{MagnetarScreen,OutputsPanel,AreaEditor,Stepper,TextButton,FilterPanel,ItemButton,ZoneAdjuster}`, `client/{MagnetBlockerPicker,GhostFilters}`, `client/compat/{MagnetTrashSlot,FtbSidebarHide}`, `dev/Magnet{World,Check,RulesCheck}`, `client/dev/{MagnetUi,MagnetUiCheck,MagnetarUiCheck,MagnetShow}`. Split out of [AGENTS.md](../../AGENTS.md), which holds the
 rules every change follows. Read that first.
 
 - **Item** `foxstweaks:item_magnet`, Curios `charm` slot (`data/curios/tags/item/charm.json`,
@@ -79,7 +79,15 @@ rules every change follows. Read that first.
   items that move in. Pickup delay is ignored except 32767 and `PreventRemoteMovement`. `MagnetarScreen` sends
   the whole `FilterList` (`CollectorFilters` payload). The magnet on top looks at what it last took (block event).
 - **Menu:** `MagnetNetwork`; key `key.foxstweaks.magnet` (unbound) toggles, with Shift opens. Right-click the held magnet
-  opens it, sneak + right-click toggles. No container menu: filters are filled from a drawn copy of the inventory.
+  opens it, sneak + right-click toggles. Both windows are `AbstractContainerScreen`s over `MagnetMenu` (two `MenuType`s: the 36 slots of
+  the player and nothing else), so **only the server opens them**: `MagnetNetwork#sendState(player, true, …)` and `openMagnetBlocker`, or from the
+  client `MagnetWindow#askOpen`. What they show at first comes with the opening; afterwards `State` and the setting payloads go beside the menu as before.
+  Without our mod on the other side nothing opens (`hasChannel`), as the payloads are optional.
+  - The magnet in hand is a locked slot (`MagnetMenu#locked`): number keys and the off hand key are refused in `clicked`. Of magnets that are only
+    in the inventory all are locked, as the first one is the one being set.
+  - **Leaving for the world or another screen** (HUD editor, `ZoneAdjuster`, corner marking): the container is closed on both sides and
+    `comeBack()` asks the server for a new one, which takes over panels and scroll from the old window (`before()`/`resume()`). A recipe viewer
+    keeps the container open and shows the same window again.
 - **HUD icon** (`client/MagnetHud`, `MagnetHudScreen` = drag editor, ClientConfig `magnetHud`): the server sends
   `MagnetNetwork.Hud` only when the state changes (`MagnetHandler#report`; "working" is held 20 ticks, items hovering at
   the player do not count). Position is a `MagnetHudSpot` plus offsets; a drag re-hangs it from the nearest spot.
@@ -91,7 +99,9 @@ rules every change follows. Read that first.
   panels, filters by mouse, zones, tooltips, the HUD editor) and `magnetarUiCheck` (the Magnetar's window, Outputs, levels, area).
   Reports: `foxstweaks-magnet{,-rules,-ui,ar-ui}-check.txt`. Shared: `dev/MagnetWorld` (world, network, filters), `client/dev/MagnetUi` (screens).
   `run-magnet/mods`: curios, ae2, guideme, iris + sodium; for the booster card steps `aeinfinitybooster`; for the XP steps sophisticatedcore and
-  pneumaticcraft; for the other-magnet steps Simple Magnets + supermartijn642 core/config lib, Draconic Evolution + BrandonsCore +
+  pneumaticcraft; for the container steps trashslot + balm (ATM10's), Mouse Tweaks and
+  JEI 19.70.0 (19.76 wants mezz_config and dies at load); for a second look EMI instead of JEI with IPN, libIPN, kotlinforforge, ftb-library and architectury
+  from `run-ipn/mods` (`checks.py run magnetUiCheck magnetarUiCheck --why "…"`); for the other-magnet steps Simple Magnets + supermartijn642 core/config lib, Draconic Evolution + BrandonsCore +
   CodeChickenLib, Artifacts. `resourcepacks/AE2-darkmode-1.4.zip` for the dark shots. An access point only connects on its back,
   so the test network is a shell around it. The pictures named `show-*` are both screens as someone would have set them up.
 - **Changing the look:** `tools/live.ps1` swaps changed screen code into an open client, see [live-reload.md](live-reload.md).
@@ -140,8 +150,9 @@ one closes the other (`toggleSide`, `opening`). The window moves over as far as 
 - **Row of nine** (`renderRow`): picture, badge for the action below. A slot opens when the button comes up over it, as dragging reorders; the same slot
   again closes it; right click pauses. The nine slots stand apart from the inventory by the two buttons, which is what keeps them from looking
   like more inventory slots. Inventory: Shift-click adds to the open filter or makes a new one, a drag goes into the slot or grid it ends on, a plain
-  click picks the item up for real, to be clicked onto a slot or the grid (it stays carried) or moved. There is no menu of
-  our own: `FilterPanel#send` sends the player inventory's clicks (pick up, drop key, hotbar and off hand swap). The typed line completes tags and mods (`FilterSuggest`).
+  click picks the item up for real, to be clicked onto a slot or the grid (it stays carried) or moved. The slots
+  are the game's, so everything else is too. `MagnetWindow` only steps in where our parts are: a press on them never reaches the slots, Shift-click
+  (`slotClicked`, QUICK_MOVE) goes to `FilterPanel#put`, and `hasClickedOutside` counts both panels as inside. The typed line completes tags and mods (`FilterSuggest`).
 - **Filter panel:** Pause and Clear, the action, a grid six wide and as tall as the window allows (magnet 7 rows, Magnetar 9, which is all 54; more
   scroll by the thin bar in the margin, or the wheel over it or an empty cell), the line for `#tag`, `@mod`, an id or `*`. Two footprints beside Pause: "only what I walk over", from old settings. Nothing moves when the action
   changes. A new filter without entries lives only while its panel is open (`tidy`); the server drops empty ones too.
@@ -173,8 +184,18 @@ one closes the other (`toggleSide`, `opening`). The window moves over as far as 
 - **Text** drawn by hand goes through `drawClippedText`, labels must fit their button and lines their place (`FilterPanel#words`): `MagnetUi#fits` fails on
   a cut label, a missing tooltip, an overlap or anything outside its panel, in light, AE2 darkmode, GUI scale 4 and 320x240.
 
-## JEI and EMI
+## Other mods on these windows
 
-`MagnetScreen` and `MagnetarScreen` are plain screens, which both viewers skip unless registered: they implement
-`client/GhostFilters`, and `client/compat/TagBusJeiPlugin` / `TagBusEmiPlugin` show the list beside them and drop items on the
+`GhostFilters#panels` says where the window and its open panels are. Whatever places something beside the window must ask it:
+- **JEI, EMI** (`client/compat/TagBusJeiPlugin`, `TagBusEmiPlugin`): the panels are exclusion areas; recipe keys work on the slots by themselves.
+  EMI also gets TrashSlot's place (`MagnetTrashSlot#spot`); JEI hears that from TrashSlot.
+- **TrashSlot** (`client/compat/MagnetTrashSlot`): beside the window at the lower right, steps aside for an open panel, and is away where there is no
+  room (320x240 with a panel). `MagnetUi#fits` fails if it covers a panel.
+- **FTB Library's sidebar** is off here (`client/compat/FtbSidebarHide`): it would lie on the filter panel.
+- **Inventory Profiles Next**: annotations on the menu and the screens say "player's side only", put its sort buttons just below the window
+  (`MagnetWindow.IPN_BELOW`) and the others off the screen (`hide` is not heeded for
+  those), as they would lie on our buttons; its editor and settings icons give way in `IpnOwnButtons`. The Magnetar on 320x240 has no room there, its sort key still works.
+- **Mouse Tweaks** needs nothing (loaded in the check, its own drags are not played there).
+
+Both viewers also drop items on the
 grid of the open filter, or on a slot of the row. The drag and typing steps (`MagnetUi#viewerDrag`) run only with a JEI or EMI jar in `run-magnet/mods` (never both).

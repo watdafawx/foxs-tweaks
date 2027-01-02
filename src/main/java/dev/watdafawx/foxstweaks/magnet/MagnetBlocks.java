@@ -40,6 +40,7 @@ public final class MagnetBlocks {
         BLOCKS.register(modBus);
         ITEMS.register(modBus);
         ENTITIES.register(modBus);
+        MagnetMenu.MENUS.register(modBus);
         if (net.neoforged.fml.ModList.get().isLoaded("ae2"))
             modBus.addListener(CollectorAe2::capabilities);
         modBus.addListener((net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent event) ->

@@ -3,8 +3,13 @@ package dev.watdafawx.foxstweaks.client;
 import java.util.List;
 import java.util.Locale;
 
+import org.anti_ad.mc.ipn.api.IPNButton;
+import org.anti_ad.mc.ipn.api.IPNGuiHint;
+import org.anti_ad.mc.ipn.api.IPNPlayerSideOnly;
+
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.magnet.FilterList;
+import dev.watdafawx.foxstweaks.magnet.MagnetMenu;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import dev.watdafawx.foxstweaks.magnet.MagnetSettings;
 import dev.watdafawx.foxstweaks.magnet.MagnetSettings.Flags;
@@ -23,6 +28,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -32,6 +38,14 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * The magnet's menu: how it pulls and its filters, with the zones where it does not in the panel at the right. Every change is
  * sent to the server at once.
  */
+@IPNPlayerSideOnly
+@IPNGuiHint(button = IPNButton.SORT, bottom = MagnetWindow.IPN_BELOW)
+@IPNGuiHint(button = IPNButton.SORT_COLUMNS, bottom = MagnetWindow.IPN_BELOW)
+@IPNGuiHint(button = IPNButton.SORT_ROWS, bottom = MagnetWindow.IPN_BELOW)
+@IPNGuiHint(button = IPNButton.MOVE_TO_CONTAINER, horizontalOffset = MagnetWindow.IPN_AWAY)
+@IPNGuiHint(button = IPNButton.MOVE_TO_PLAYER, horizontalOffset = MagnetWindow.IPN_AWAY)
+@IPNGuiHint(button = IPNButton.CONTINUOUS_CRAFTING, horizontalOffset = MagnetWindow.IPN_AWAY)
+@IPNGuiHint(button = IPNButton.PROFILE_SELECTOR, hide = true)
 public class MagnetScreen extends MagnetWindow {
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "magnet", 320, 240);
     private static final int H = 195, ZONE_ROWS = 5, ZONE_H = 19, ZONE_TOP = 20;
@@ -59,13 +73,28 @@ public class MagnetScreen extends MagnetWindow {
     private TextButton around;
     private Stepper reach;
 
-    public MagnetScreen(MagnetNetwork.State state) {
-        super(Component.translatable("foxstweaks.magnet.title"), null);
+    MagnetScreen(MagnetMenu menu, Inventory inventory, Component title) {
+        super(menu, inventory, title, null);
+        MagnetNetwork.State state = menu.magnet;
         held = state.held();
         maxRange = state.maxRange();
         settings = state.settings();
         ae = state.ae();
         zones = state.zones();
+        MagnetClient.zones(zones);
+
+        MagnetScreen was = before(MagnetScreen.class);
+        if (was == null)
+            return;
+
+        resume(was);
+        zoneScroll = was.zoneScroll;
+        zone = was.zone != null && zones.contains(was.zone) ? was.zone : null;
+    }
+
+    @Override
+    void askOpen() {
+        PacketDistributor.sendToServer(new MagnetNetwork.Key(true));
     }
 
     void update(MagnetNetwork.State state) {
@@ -108,7 +137,7 @@ public class MagnetScreen extends MagnetWindow {
 
     @Override
     public int inventory() {
-        return 114;
+        return MagnetMenu.MAGNET_Y;
     }
 
     @Override
@@ -322,7 +351,7 @@ public class MagnetScreen extends MagnetWindow {
         reach.setTooltip(Tooltip.create(Component.translatable("foxstweaks.magnet.zone.radius.tip")));
         button(x, at + 33, SIDE_INNER - 18, "foxstweaks.magnet.zone.mark", () -> MagnetBlockerPicker.startZone(made -> {
             put(null, made);
-            minecraft.setScreen(this);
+            comeBack();
         })).tall(16);
         addRenderableWidget(new ItemButton(this::theme, x + SIDE_INNER - 16, at + 33, ItemButton.mono("outlines"), "foxstweaks.magnet.zone.show",
                 () -> MagnetClient.showOutlines = !MagnetClient.showOutlines)).square(16).toggles(() -> MagnetClient.showOutlines);
@@ -379,9 +408,10 @@ public class MagnetScreen extends MagnetWindow {
         addRenderableWidget(name);
 
         button(x, y + 41, SIDE_INNER, "foxstweaks.magnet.zone.adjust", () -> ZoneAdjuster.start(zone, shaped -> {
+            // A name typed before is newer than the one it was shaped with.
             if (shaped != null)
-                put(zone, shaped);
-            minecraft.setScreen(this);
+                put(zone, shaped.named(zone.name()));
+            comeBack();
         })).active = mine;
 
         for (Direction.Axis axis : Direction.Axis.values()) {
@@ -494,7 +524,7 @@ public class MagnetScreen extends MagnetWindow {
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (super.mouseScrolled(mouseX, mouseY, scrollX, scrollY))
             return true;
-        if (!side || zone != null || zones.size() <= ZONE_ROWS || mouseX < left + W || scrollY == 0)
+        if (!side || zone != null || zones.size() <= ZONE_ROWS || mouseX < leftPos + W || scrollY == 0)
             return false;
 
         zoneScroll -= (int) Math.signum(scrollY);

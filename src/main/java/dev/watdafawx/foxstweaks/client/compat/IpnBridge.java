@@ -48,6 +48,11 @@ public final class IpnBridge {
             new SettingsWidget(screen, HintsManagerNG.INSTANCE.getHints(screen.getClass())).onClick();
     }
 
+    /** For the dev check: sorts the player's side as IPN's button does. */
+    public static void devSort(AbstractContainerScreen<?> screen) {
+        org.anti_ad.mc.ipnext.inventory.GeneralInventoryActions.INSTANCE.doSort(screen.getMenu(), true, true);
+    }
+
     /** For the dev check: whether IPN's editor and settings buttons are shown; null when it has none here. */
     public static Boolean[] devOwnButtons() {
         EditorWidget e = find(EditorWidget.class);

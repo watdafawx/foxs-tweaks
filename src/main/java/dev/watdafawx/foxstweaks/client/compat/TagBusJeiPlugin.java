@@ -3,8 +3,8 @@ package dev.watdafawx.foxstweaks.client.compat;
 import java.util.List;
 
 import dev.watdafawx.foxstweaks.client.MagnetarScreen;
-import dev.watdafawx.foxstweaks.client.GhostFilters;
 import dev.watdafawx.foxstweaks.client.MagnetScreen;
+import dev.watdafawx.foxstweaks.client.MagnetWindow;
 import dev.watdafawx.foxstweaks.client.tagbus.TagBusEditorScreen;
 import dev.watdafawx.foxstweaks.client.tagbus.TagBusSimple;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -12,6 +12,7 @@ import net.neoforged.fml.ModList;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.gui.handlers.IGhostIngredientHandler;
+import mezz.jei.api.gui.handlers.IGuiContainerHandler;
 import mezz.jei.api.gui.handlers.IGuiProperties;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.registration.IGuiHandlerRegistration;
@@ -23,7 +24,7 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 /**
- * JEI on our plain screens (the tag bus editor, and the magnet's and Magnetar's filters). On the editor it shows JEI's item list beside it (the editor is a plain screen, which JEI otherwise skips)
+ * JEI on the tag bus editor, a plain screen, and the windows of the magnet and the Magnetar, which are containers with panels beside them. On the editor it shows JEI's item list beside it (the editor is a plain screen, which JEI otherwise skips)
  * and lets an item or fluid be dragged from the list onto the editor, which opens the editor's tag picker. JEI finds
  * this class by its annotation, so it never loads without JEI. Touches no ExtendedAE type.
  */
@@ -65,16 +66,20 @@ public final class TagBusJeiPlugin implements IModPlugin {
                 registerSimple(registration, "com.glodblock.github.extendedae.client.gui." + name);
     }
 
-    /** The magnet's and the Magnetar's filter screens: JEI's list beside them, items dropped on the entry slots. */
-    private static <S extends Screen & GhostFilters> void registerFilters(IGuiHandlerRegistration registration, Class<S> type) {
-        registration.addGuiScreenHandler(type,
-                screen -> screen.ghostPanel() == null ? null : properties(screen, type, screen.panelBounds()));
+    /** The magnet's and the Magnetar's windows: JEI's list beside their panels, items dropped on the entry slots. */
+    private static <S extends MagnetWindow> void registerFilters(IGuiHandlerRegistration registration, Class<S> type) {
+        registration.addGuiContainerHandler(type, new IGuiContainerHandler<S>() {
+            @Override
+            public List<Rect2i> getGuiExtraAreas(S screen) {
+                return screen.panels().stream().skip(1).map(p -> new Rect2i(p[0], p[1], p[2], p[3])).toList();
+            }
+        });
         registration.addGhostIngredientHandler(type, new IGhostIngredientHandler<S>() {
             @Override
             public <I> List<Target<I>> getTargetsTyped(S screen, ITypedIngredient<I> ingredient, boolean doStart) {
                 var panel = screen.ghostPanel();
 
-                if (panel == null || !(ingredient.getIngredient() instanceof ItemStack))
+                if (!(ingredient.getIngredient() instanceof ItemStack))
                     return List.of();
 
                 return panel.dropAreas().stream().<Target<I>>map(a -> new Target<I>() {

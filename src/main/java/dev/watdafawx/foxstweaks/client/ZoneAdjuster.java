@@ -52,7 +52,7 @@ public final class ZoneAdjuster {
         allowed = limit;
         zone = start;
         done = then;
-        Minecraft.getInstance().setScreen(null);
+        MagnetWindow.leave();
     }
 
     static @Nullable Zone zone() {

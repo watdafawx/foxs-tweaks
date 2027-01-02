@@ -30,7 +30,7 @@ import net.minecraft.world.level.material.Fluid;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 /**
- * EMI on our plain screens (the tag bus editor, and the magnet's and Magnetar's filters). On the editor: its sidebars beside the editor (a plain screen needs a bounds provider for EMI to draw at
+ * EMI on the tag bus editor, a plain screen, and the windows of the magnet and the Magnetar, which are containers with panels beside them. On the editor: its sidebars beside the editor (a plain screen needs a bounds provider for EMI to draw at
  * all) and drag-and-drop of an item or fluid onto the editor, which opens the editor's tag picker. EMI finds this class
  * by its annotation, so it never loads without EMI. Touches no ExtendedAE type.
  */
@@ -73,9 +73,7 @@ public final class TagBusEmiPlugin implements EmiPlugin {
     }
 
     private static boolean ours(Screen screen) {
-        boolean wanted = screen instanceof TagBusEditorScreen
-                || screen instanceof GhostFilters filters && filters.ghostPanel() != null;
-        return wanted && !(screen instanceof AbstractContainerScreen<?>) && EmiScreenBase.of(screen) != null;
+        return screen instanceof TagBusEditorScreen && EmiScreenBase.of(screen) != null;
     }
 
     private static void onPress(ScreenEvent.MouseButtonPressed.Pre event) {
@@ -181,18 +179,21 @@ public final class TagBusEmiPlugin implements EmiPlugin {
             });
     }
 
-    /** The magnet's and the Magnetar's filter screens: EMI's sidebars beside them, items dropped on the entry slots. */
+    /** The magnet's and the Magnetar's windows: EMI's sidebars beside their panels, items dropped on the entry slots. */
     private static <S extends Screen & GhostFilters> void registerFilters(EmiRegistry registry, Class<S> type) {
-        registry.addScreenBoundsProvider(type, screen -> {
-            int[] b = screen.panelBounds();
-            return new Bounds(b[0], b[1], b[2], b[3]);
+        registry.addExclusionArea(type, (screen, keepClear) -> {
+            screen.panels().forEach(p -> keepClear.accept(new Bounds(p[0], p[1], p[2], p[3])));
+            int[] trash = ModList.get().isLoaded("trashslot") ? MagnetTrashSlot.spot() : null;
+
+            if (trash != null)
+                keepClear.accept(new Bounds(trash[0], trash[1], trash[2], trash[3]));
         });
         registry.addDragDropHandler(type, new dev.emi.emi.api.EmiDragDropHandler<S>() {
             @Override
             public boolean dropStack(S screen, EmiIngredient ingredient, int x, int y) {
                 var panel = screen.ghostPanel();
 
-                if (panel == null || ingredient.getEmiStacks().isEmpty())
+                if (ingredient.getEmiStacks().isEmpty())
                     return false;
 
                 ItemStack stack = ingredient.getEmiStacks().get(0).getItemStack();
@@ -207,9 +208,6 @@ public final class TagBusEmiPlugin implements EmiPlugin {
             @Override
             public void render(S screen, EmiIngredient dragged, GuiGraphics g, int mouseX, int mouseY, float delta) {
                 var panel = screen.ghostPanel();
-
-                if (panel == null)
-                    return;
 
                 for (int[] a : panel.dropAreas()) {
                     boolean over = new Bounds(a[0], a[1], a[2], a[3]).contains(mouseX, mouseY);

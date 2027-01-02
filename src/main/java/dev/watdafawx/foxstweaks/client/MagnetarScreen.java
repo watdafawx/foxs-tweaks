@@ -10,6 +10,10 @@ import org.jetbrains.annotations.Nullable;
 
 import dev.watdafawx.foxstweaks.FoxsTweaksItems;
 import dev.watdafawx.foxstweaks.ServerConfig;
+import org.anti_ad.mc.ipn.api.IPNButton;
+import org.anti_ad.mc.ipn.api.IPNGuiHint;
+import org.anti_ad.mc.ipn.api.IPNPlayerSideOnly;
+
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.magnet.CollectorXp;
 import dev.watdafawx.foxstweaks.magnet.FilterList;
@@ -19,6 +23,7 @@ import dev.watdafawx.foxstweaks.magnet.LevelPoints;
 import dev.watdafawx.foxstweaks.magnet.MagnetBlocker;
 import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Action;
 import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Dest;
+import dev.watdafawx.foxstweaks.magnet.MagnetMenu;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import dev.watdafawx.foxstweaks.magnet.Outputs;
 import io.github.watdafawx.foxui.KitPopover;
@@ -35,6 +40,7 @@ import net.minecraft.core.Vec3i;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -49,6 +55,14 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * The Magnetar's window: the area it works in, its experience and its filters, with where everything goes in the panel at the
  * right. Every change is sent at once. It can be dragged aside to see the area in the world.
  */
+@IPNPlayerSideOnly
+@IPNGuiHint(button = IPNButton.SORT, bottom = MagnetWindow.IPN_BELOW)
+@IPNGuiHint(button = IPNButton.SORT_COLUMNS, bottom = MagnetWindow.IPN_BELOW)
+@IPNGuiHint(button = IPNButton.SORT_ROWS, bottom = MagnetWindow.IPN_BELOW)
+@IPNGuiHint(button = IPNButton.MOVE_TO_CONTAINER, horizontalOffset = MagnetWindow.IPN_AWAY)
+@IPNGuiHint(button = IPNButton.MOVE_TO_PLAYER, horizontalOffset = MagnetWindow.IPN_AWAY)
+@IPNGuiHint(button = IPNButton.CONTINUOUS_CRAFTING, horizontalOffset = MagnetWindow.IPN_AWAY)
+@IPNGuiHint(button = IPNButton.PROFILE_SELECTOR, hide = true)
 public class MagnetarScreen extends MagnetWindow implements OutputsPanel.Host {
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(FoxKit.PREFS, "collector", 320, 240);
     private static final boolean AE = ModList.get().isLoaded("ae2");
@@ -68,14 +82,25 @@ public class MagnetarScreen extends MagnetWindow implements OutputsPanel.Host {
     /** The area was changed with this window open: it is worth seeing. */
     private boolean shaping;
 
-    MagnetarScreen(MagnetNetwork.MagnetBlockerState state) {
-        super(Component.translatable("block.foxstweaks.item_collector"), FoxKit.windowDrag("magnetar"));
-        area = new AreaEditor(state, this::theme);
+    MagnetarScreen(MagnetMenu menu, Inventory inventory, Component title) {
+        super(menu, inventory, title, FoxKit.windowDrag("magnetar"));
+        area = new AreaEditor(menu.magnetar, this::theme);
+
+        MagnetarScreen was = before(MagnetarScreen.class);
+        if (was != null && was.area.settings.at().equals(area.settings.at())) {
+            resume(was);
+            shaping = was.shaping;
+        }
 
         if (collector() != null) {
             filters = collector().filters();
             xp = collector().xp().settings();
         }
+    }
+
+    @Override
+    void askOpen() {
+        PacketDistributor.sendToServer(new MagnetNetwork.MagnetarOpen(area.settings.at().pos()));
     }
 
     private @Nullable ItemCollectorBlockEntity collector() {
@@ -127,7 +152,7 @@ public class MagnetarScreen extends MagnetWindow implements OutputsPanel.Host {
 
     @Override
     public int inventory() {
-        return 155;
+        return MagnetMenu.MAGNETAR_Y;
     }
 
     @Override
@@ -203,8 +228,8 @@ public class MagnetarScreen extends MagnetWindow implements OutputsPanel.Host {
             rebuildWidgets();
         }).explain(() -> Component.empty().append(Component.translatable(key + ".tip")).append("\n").append(Component.translatable("foxstweaks.magnetar.shape.more")));
         icon(4, at, ItemButton.mono("outlines"), "foxstweaks.magnetar.outline", area::pinned, area::togglePin).active = true;
-        icon(5, at, ItemButton.mono("mark"), "foxstweaks.magnetar.mark", null, area::markCorners);
-        icon(6, at, ItemButton.mono("adjust"), "foxstweaks.magnet.zone.adjust", null, () -> area.shapeInWorld(() -> minecraft.setScreen(this)));
+        icon(5, at, ItemButton.mono("mark"), "foxstweaks.magnetar.mark", null, () -> area.markCorners(this::comeBack));
+        icon(6, at, ItemButton.mono("adjust"), "foxstweaks.magnet.zone.adjust", null, () -> area.shapeInWorld(this::comeBack));
         icon(7, at, area.redstoneArt(), "foxstweaks.magnetar.redstone." + now.redstone().name().toLowerCase(Locale.ROOT), null, () -> {
             area.nextRedstone();
             rebuildWidgets();

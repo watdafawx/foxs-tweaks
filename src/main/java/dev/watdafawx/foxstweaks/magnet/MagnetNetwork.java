@@ -15,6 +15,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.fml.ModList;
@@ -81,17 +82,17 @@ public final class MagnetNetwork {
         }
     }
 
-    public record State(boolean open, boolean held, MagnetSettings settings, int ae, int maxRange, List<MagnetZones.Zone> zones)
+    /** What the magnet's window shows: with its menu as it opens, and again when a zone changes while it is open. */
+    public record State(boolean held, MagnetSettings settings, int ae, int maxRange, List<MagnetZones.Zone> zones)
             implements CustomPacketPayload {
         public static final Type<State> TYPE = MagnetNetwork.type("magnet_state");
         public static final StreamCodec<RegistryFriendlyByteBuf, State> CODEC = StreamCodec.of((buf, s) -> {
-            buf.writeBoolean(s.open);
             buf.writeBoolean(s.held);
             MagnetSettings.STREAM_CODEC.encode(buf, s.settings);
             buf.writeVarInt(s.ae);
             buf.writeVarInt(s.maxRange);
             MagnetZones.Zone.STREAM_CODEC.apply(ByteBufCodecs.list()).encode(buf, s.zones);
-        }, buf -> new State(buf.readBoolean(), buf.readBoolean(), MagnetSettings.STREAM_CODEC.decode(buf), buf.readVarInt(),
+        }, buf -> new State(buf.readBoolean(), MagnetSettings.STREAM_CODEC.decode(buf), buf.readVarInt(),
                 buf.readVarInt(), MagnetZones.Zone.STREAM_CODEC.apply(ByteBufCodecs.list()).decode(buf)));
 
         @Override
@@ -100,14 +101,20 @@ public final class MagnetNetwork {
         }
     }
 
-    public record MagnetBlockerState(boolean open, MagnetBlocker blocker, boolean canEdit, int maxRange) implements CustomPacketPayload {
-        public static final Type<MagnetBlockerState> TYPE = MagnetNetwork.type("blocker_state");
+    /** What the Magnetar's window opens with. */
+    public record MagnetBlockerState(MagnetBlocker blocker, boolean canEdit, int maxRange) {
         public static final StreamCodec<RegistryFriendlyByteBuf, MagnetBlockerState> CODEC = StreamCodec.composite(
-                ByteBufCodecs.BOOL, MagnetBlockerState::open, MagnetBlocker.STREAM_CODEC, MagnetBlockerState::blocker,
-                ByteBufCodecs.BOOL, MagnetBlockerState::canEdit, ByteBufCodecs.VAR_INT, MagnetBlockerState::maxRange, MagnetBlockerState::new);
+                MagnetBlocker.STREAM_CODEC, MagnetBlockerState::blocker, ByteBufCodecs.BOOL, MagnetBlockerState::canEdit,
+                ByteBufCodecs.VAR_INT, MagnetBlockerState::maxRange, MagnetBlockerState::new);
+    }
+
+    /** Asks for a Magnetar's window again, back from shaping its area in the world. */
+    public record MagnetarOpen(BlockPos pos) implements CustomPacketPayload {
+        public static final Type<MagnetarOpen> TYPE = MagnetNetwork.type("magnetar_open");
+        public static final StreamCodec<ByteBuf, MagnetarOpen> CODEC = BlockPos.STREAM_CODEC.map(MagnetarOpen::new, MagnetarOpen::pos);
 
         @Override
-        public Type<MagnetBlockerState> type() {
+        public Type<MagnetarOpen> type() {
             return TYPE;
         }
     }
@@ -176,7 +183,7 @@ public final class MagnetNetwork {
     }
 
     public static void openMagnetBlocker(ServerPlayer player, BlockPos pos) {
-        if (!player.connection.hasChannel(MagnetBlockerState.TYPE))
+        if (!player.connection.hasChannel(State.TYPE))
             return;
 
         MagnetBlocker d = areaAt(player.serverLevel(), pos);
@@ -187,7 +194,11 @@ public final class MagnetNetwork {
         if (player.serverLevel().getBlockEntity(pos) instanceof ItemCollectorBlockEntity collector)
             collector.xp().tell(player);
 
-        PacketDistributor.sendToPlayer(player, new MagnetBlockerState(true, d, canEdit(player, d), ServerConfig.magnetBlockerMaxRange()));
+        var state = new MagnetBlockerState(d, canEdit(player, d), ServerConfig.magnetBlockerMaxRange());
+        // Its area can be shaped from further away than a hand reaches.
+        player.openMenu(new SimpleMenuProvider((id, inventory, p) -> MagnetMenu.magnetar(id, inventory,
+                who -> who instanceof ServerPlayer now && inReach(now, pos) && areaAt(now.serverLevel(), pos) != null),
+                Component.translatable("block.foxstweaks.item_collector")), buf -> MagnetBlockerState.CODEC.encode(buf, state));
     }
 
     /** The placer and operators; a block nobody placed is open to everyone. */
@@ -230,7 +241,7 @@ public final class MagnetNetwork {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("2").optional();
+        var registrar = event.registrar("3").optional();
 
         registrar.playToServer(Key.TYPE, Key.CODEC, (payload, context) -> context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player))
@@ -271,6 +282,11 @@ public final class MagnetNetwork {
                 saveMagnetBlocker(player, payload.blocker());
         }));
 
+        registrar.playToServer(MagnetarOpen.TYPE, MagnetarOpen.CODEC, (payload, context) -> context.enqueueWork(() -> {
+            if (editable(context.player(), payload.pos()) != null)
+                openMagnetBlocker((ServerPlayer) context.player(), payload.pos());
+        }));
+
         registrar.playToServer(CollectorFilters.TYPE, CollectorFilters.CODEC, (payload, context) -> context.enqueueWork(() -> {
             ItemCollectorBlockEntity collector = editable(context.player(), payload.pos());
             if (collector != null)
@@ -297,14 +313,11 @@ public final class MagnetNetwork {
         registrar.playToClient(Hud.TYPE, Hud.CODEC, (payload, context) -> context.enqueueWork(() ->
                 dev.watdafawx.foxstweaks.client.MagnetHud.receive(payload.state())));
 
-        registrar.playToClient(MagnetBlockerState.TYPE, MagnetBlockerState.CODEC, (payload, context) -> context.enqueueWork(() ->
-                dev.watdafawx.foxstweaks.client.MagnetClient.receive(payload)));
-
         registrar.playToClient(State.TYPE, State.CODEC, (payload, context) -> context.enqueueWork(() ->
                 dev.watdafawx.foxstweaks.client.MagnetClient.receive(payload)));
     }
 
-    /** {@code preferHeld}: edit the magnet in hand if there is one. */
+    /** Opens the magnet's window, or only tells it what is new. {@code preferHeld}: the magnet in hand if there is one. */
     public static void sendState(ServerPlayer player, boolean open, boolean preferHeld) {
         ItemStack magnet = MagnetHandler.findForMenu(player, preferHeld);
 
@@ -321,8 +334,30 @@ public final class MagnetNetwork {
                 : !MagnetAe2.linked(player, magnet) ? UNLINKED
                 : MagnetAe2.online(player, magnet) ? ONLINE : OFFLINE;
 
-        PacketDistributor.sendToPlayer(player, new State(open, held, MagnetItem.settings(magnet), ae, ServerConfig.magnetMaxRange(),
-                MagnetZones.get(player.server).visibleTo(player.getUUID())));
+        var state = new State(held, MagnetItem.settings(magnet), ae, ServerConfig.magnetMaxRange(),
+                MagnetZones.get(player.server).visibleTo(player.getUUID()));
+        if (!open) {
+            PacketDistributor.sendToPlayer(player, state);
+            return;
+        }
+
+        int locked = place(player, magnet);
+        player.openMenu(new SimpleMenuProvider((id, inventory, p) -> MagnetMenu.magnet(id, inventory, locked,
+                who -> who instanceof ServerPlayer now && (locked == MagnetMenu.NONE ? !MagnetHandler.findForMenu(now, held).isEmpty()
+                        : now.getInventory().getItem(locked).getItem() instanceof MagnetItem)),
+                Component.translatable("foxstweaks.magnet.title")), buf -> {
+                    buf.writeByte(locked);
+                    State.CODEC.encode(buf, state);
+                });
+    }
+
+    /** Where in the inventory that very stack is. */
+    private static int place(ServerPlayer player, ItemStack magnet) {
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++)
+            if (player.getInventory().getItem(i) == magnet)
+                return i;
+
+        return MagnetMenu.NONE;
     }
 
     /** AE2 needs the item registered as linkable once registries are filled. */

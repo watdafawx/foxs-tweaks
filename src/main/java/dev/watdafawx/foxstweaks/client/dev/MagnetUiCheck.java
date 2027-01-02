@@ -20,11 +20,13 @@ import dev.watdafawx.foxstweaks.magnet.FilterList;
 import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Action;
 import dev.watdafawx.foxstweaks.magnet.MagnetFilter;
 import dev.watdafawx.foxstweaks.magnet.MagnetHandler;
+import dev.watdafawx.foxstweaks.magnet.MagnetMenu;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import dev.watdafawx.foxstweaks.magnet.MagnetSettings;
 import dev.watdafawx.foxstweaks.magnet.MagnetZones;
 import dev.watdafawx.foxstweaks.magnet.Rule;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -50,7 +52,8 @@ final class MagnetUiCheck {
             p.getInventory().add(new ItemStack(Items.COBBLESTONE, 12));
         });
         inventorySteps();
-        step(2, mc -> mc.setScreen(null));
+        containerSteps();
+        step(2, mc -> mc.player.closeContainer());
         hudSteps();
         tooltipShots();
         keySteps();
@@ -69,7 +72,7 @@ final class MagnetUiCheck {
             check("Shift + key opens the menu", mc.screen instanceof MagnetScreen, "screen " + mc.screen);
             menu(mc).devPanel().devOpen(1);
         });
-        step(5, mc -> menu(mc).devPanel().clickInventory(0, true));
+        step(5, mc -> menu(mc).devShift(0));
         step(10, mc -> shot("key-added"));
         onServer(2, p -> check("Shift-clicking an inventory item puts it in the open filter, to be taken", server(p).filters().size() == 2
                 && server(p).filters().get(1).equals(of(Action.TAKE, 0, "minecraft:cobblestone")), server(p).toString()));
@@ -82,7 +85,7 @@ final class MagnetUiCheck {
             MagnetNetwork.sendState(p, false, false);
         });
         step(5, mc -> {
-            mc.setScreen(null);
+            mc.player.closeContainer();
             dev.watdafawx.foxstweaks.client.MagnetClient.devShowOutlines(true);
             mc.player.setYRot(-45);
             mc.player.setXRot(25);
@@ -97,7 +100,7 @@ final class MagnetUiCheck {
         step(5, mc -> mc.setScreen(new InventoryScreen(mc.player)));
         step(10, mc -> shot("world-inventory"));
         step(5, mc -> {
-            mc.setScreen(null);
+            mc.player.closeContainer();
             dev.watdafawx.foxstweaks.client.MagnetClient.devShowOutlines(false);
         });
     }
@@ -112,7 +115,7 @@ final class MagnetUiCheck {
         step(5, mc -> fits(name + "magnet-zones"));
         step(2, mc -> {
             menu(mc).devSide(false);
-            int[] w = menu(mc).devPanels().getFirst();
+            int[] w = menu(mc).panels().getFirst();
             FoxKit.POPOVERS.click(mc.screen, w[0] + 125, w[1] + 11);
         });
         step(5, mc -> {
@@ -128,7 +131,7 @@ final class MagnetUiCheck {
         });
         step(10, mc -> {
             shot(name + "magnet-hud-editor");
-            mc.setScreen(null);
+            mc.player.closeContainer();
         });
     }
 
@@ -193,15 +196,18 @@ final class MagnetUiCheck {
             check("filters: a click opens a slot, an empty one as the next filter", menu(mc).devPanel().devOpened() == 0, "opened " + menu(mc).devPanel().devOpened());
             shot("filters-new");
             mouse(mc, menu(mc).devPanel().devSlot(1), menu(mc).devPanel().devSlot(1), 0);
-            check("filters: a click picks an item up and adds nothing yet", menu(mc).devPanel().devHeld().equals("minecraft:bone")
-                    && menu(mc).devSettings().filters().filters().getFirst().rules().isEmpty(), menu(mc).devPanel().devHeld());
+            check("filters: a click picks an item up and adds nothing yet", held(mc).equals("minecraft:bone")
+                    && menu(mc).devSettings().filters().filters().getFirst().rules().isEmpty(), held(mc));
+        });
+        // Further apart than a double click, which would gather the item instead.
+        step(7, mc -> {
             mouse(mc, menu(mc).devPanel().devEntry(0), menu(mc).devPanel().devEntry(0), 0);
-            check("filters: naming it on the grid leaves it on the mouse", menu(mc).devPanel().devHeld().equals("minecraft:bone"), menu(mc).devPanel().devHeld());
+            check("filters: naming it on the grid leaves it on the mouse", held(mc).equals("minecraft:bone"), held(mc));
             mouse(mc, menu(mc).devPanel().devSlot(1), menu(mc).devPanel().devSlot(1), 0);
-            check("filters: and a click on its slot puts it back", menu(mc).devPanel().devHeld().isEmpty(), menu(mc).devPanel().devHeld());
+            check("filters: and a click on its slot puts it back", held(mc).isEmpty(), held(mc));
         });
         onServer(5, p -> check("filters: put on the grid it goes in, and the item stays where it was", server(p).equals(row(of(Action.TAKE, 0, "minecraft:bone")))
-                && p.getInventory().getItem(1).getCount() == 5 && p.inventoryMenu.getCarried().isEmpty(), server(p).toString()));
+                && p.getInventory().getItem(1).getCount() == 5 && p.containerMenu.getCarried().isEmpty(), server(p).toString()));
         step(2, mc -> {
             mouse(mc, menu(mc).devPanel().devFilter(0), menu(mc).devPanel().devFilter(0), 0);
             check("filters: a click on the open slot puts its panel away", menu(mc).devPanel().devOpened() < 0, "still open");
@@ -293,12 +299,15 @@ final class MagnetUiCheck {
         // Without an open filter: Shift makes a new one of it, dragged onto a slot it goes in there.
         step(2, mc -> {
             int before = menu(mc).devSettings().filters().filters().size();
-            menu(mc).devPanel().clickInventory(0, false);
+            press(mc, 0, 0);
             check("filters: a plain click without an open filter only picks it up", menu(mc).devSettings().filters().filters().size() == before
-                    && menu(mc).devPanel().devHeld().equals("minecraft:cobblestone"), menu(mc).devPanel().devHeld());
-            menu(mc).devPanel().clickInventory(0, false);
-            check("filters: and a second click puts it back", menu(mc).devPanel().devHeld().isEmpty(), menu(mc).devPanel().devHeld());
-            menu(mc).devPanel().clickInventory(0, true);
+                    && held(mc).equals("minecraft:cobblestone"), held(mc));
+        });
+        step(7, mc -> {
+            press(mc, 0, 0);
+            check("filters: and a second click puts it back", held(mc).isEmpty(), held(mc));
+            int before = menu(mc).devSettings().filters().filters().size();
+            menu(mc).devShift(0);
             check("filters: with Shift it goes into the first empty slot", menu(mc).devSettings().filters().filters().size() == before + 1
                     && menu(mc).devPanel().devOpened() < 0, menu(mc).devSettings().filters().toString());
             mouse(mc, menu(mc).devPanel().devSlot(1), menu(mc).devPanel().devFilter(before), 0);
@@ -334,7 +343,7 @@ final class MagnetUiCheck {
         step(2, mc -> {
             check("filters: Clear leads back to the row", menu(mc).devPanel().devOpened() < 0, "still open");
             menu(mc).devPanel().devOpen(1);
-            menu(mc).devPanel().clickInventory(0, true);
+            menu(mc).devShift(0);
             mouse(mc, menu(mc).devPanel().devEntry(0), menu(mc).devPanel().devEntry(0), 1);
             menu(mc).devPanel().devOpen(-1);
         });
@@ -359,6 +368,136 @@ final class MagnetUiCheck {
         onServer(5, p -> check("filters: and a right click there takes out that one", server(p).filters().getFirst().rules()
                 .equals(full().rules().subList(0, 53)), server(p).toString()));
         step(2, mc -> menu(mc).devPanel().devOpen(-1));
+    }
+
+    private static void press(Minecraft mc, int slot, int button) {
+        mouse(mc, menu(mc).devPanel().devSlot(slot), menu(mc).devPanel().devSlot(slot), button);
+    }
+
+    private static int count(ServerPlayer p, int slot) {
+        return p.getInventory().getItem(slot).getCount();
+    }
+
+    /** What a player threw, by the game's event: the Magnetar near by picks it up at once. */
+    private static final List<ItemStack> THROWN = java.util.Collections.synchronizedList(new ArrayList<>());
+
+    /** That the window is a container like any other: its slots are the game's, on both sides, and its panels are part of it. */
+    private static void containerSteps() {
+        onServer(2, p -> {
+            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.item.ItemTossEvent e) -> {
+                // The client fires it too, for its own prediction.
+                if (!e.getEntity().level().isClientSide)
+                    THROWN.add(e.getEntity().getItem().copy());
+            });
+            p.getInventory().clearContent();
+            p.getInventory().setItem(0, new ItemStack(Items.COBBLESTONE, 12));
+            p.getInventory().setItem(20, new ItemStack(Items.COBBLESTONE, 3));
+            p.getInventory().setItem(21, new ItemStack(Items.COBBLESTONE, 4));
+            p.getInventory().setItem(5, new ItemStack(Items.BONE, 5));
+            set(p, s -> s.withFilters(row(of(Action.TAKE, 0, "minecraft:torch"))).withFlags(s.flags().toggled(0)));
+            MagnetNetwork.sendState(p, true, false);
+        });
+        step(10, mc -> check("container: the window is a container screen over the magnet's menu", mc.screen instanceof AbstractContainerScreen<?> s
+                && s.getMenu() instanceof MagnetMenu && mc.player.containerMenu == s.getMenu() && s.getMenu().slots.size() == 36, "screen " + mc.screen));
+        onServer(1, p -> check("container: and the server has the same menu open", p.containerMenu instanceof MagnetMenu, p.containerMenu.toString()));
+        step(2, mc -> {
+            menu(mc).devSide(true);
+            menu(mc).devPanel().devOpen(0);
+            press(mc, 0, 1);
+            check("container: a right click takes half", mc.player.containerMenu.getCarried().getCount() == 6, mc.player.containerMenu.getCarried().toString());
+        });
+        // Bare spots of the three panels: the title line of the filter's, the window's lower edge, below the zones.
+        step(7, mc -> {
+            for (int[] w : menu(mc).panels()) {
+                double[] spot = {w[0] + 3, w[1] + w[3] - 3};
+                mouse(mc, spot, spot, 0);
+                mouse(mc, spot, spot, 1);
+            }
+        });
+        onServer(5, p -> check("container: clicks on the window and both panels keep what is carried", p.containerMenu.getCarried().getCount() == 6
+                && THROWN.isEmpty(), p.containerMenu.getCarried() + " " + THROWN));
+        step(2, mc -> {
+            double[] a = menu(mc).devPanel().devSlot(30), b = menu(mc).devPanel().devSlot(31), c = menu(mc).devPanel().devSlot(32);
+            mc.screen.mouseClicked(a[0], a[1], 0);
+            for (double[] at : List.of(a, b, c))
+                mc.screen.mouseDragged(at[0], at[1], 0, 18, 0);
+            mc.screen.mouseReleased(c[0], c[1], 0);
+        });
+        onServer(5, p -> check("container: a drag over three slots spreads the stack", count(p, 30) == 2 && count(p, 31) == 2 && count(p, 32) == 2
+                && p.containerMenu.getCarried().isEmpty(), count(p, 30) + " " + count(p, 31) + " " + count(p, 32)));
+        step(7, mc -> {
+            press(mc, 0, 0);
+            press(mc, 0, 0);
+        });
+        onServer(5, p -> check("container: a double click gathers the rest", p.containerMenu.getCarried().getCount() == 19, p.containerMenu.getCarried().toString()));
+        step(7, mc -> mouse(mc, new double[] {3, mc.screen.height - 3}, new double[] {3, mc.screen.height - 3}, 0));
+        onServer(5, p -> check("container: a click beside all of it throws it out", p.containerMenu.getCarried().isEmpty() && THROWN.size() == 1
+                && THROWN.getFirst().is(Items.COBBLESTONE) && THROWN.getFirst().getCount() == 19, p.containerMenu.getCarried() + " " + THROWN));
+        step(2, mc -> TagBusCheck.mouseTo(mc, menu(mc).devPanel().devSlot(5)[0], menu(mc).devPanel().devSlot(5)[1]));
+        step(5, mc -> {
+            check("container: the slot under the mouse is the game's own", menu(mc).getSlotUnderMouse() != null
+                    && menu(mc).getSlotUnderMouse().getItem().is(Items.BONE), String.valueOf(menu(mc).getSlotUnderMouse()));
+            shot("container-tooltip");
+            mc.screen.keyPressed(mc.options.keySwapOffhand.getKey().getValue(), 0, 0);
+        });
+        onServer(5, p -> check("container: the off hand key takes it there", p.getOffhandItem().is(Items.BONE) && p.getInventory().getItem(5).isEmpty(),
+                p.getOffhandItem().toString()));
+        step(2, mc -> mc.screen.keyPressed(mc.options.keySwapOffhand.getKey().getValue(), 0, 0));
+        step(5, mc -> {
+            menu(mc).devPanel().devFocusTyping();
+            mc.screen.keyPressed(mc.options.keyDrop.getKey().getValue(), 0, 0);
+            mc.screen.keyPressed(mc.options.keyInventory.getKey().getValue(), 0, 0);
+            mc.screen.setFocused(null);
+        });
+        onServer(5, p -> check("container: keys typed into the line are no slot keys, and close nothing", count(p, 5) == 5
+                && p.containerMenu instanceof MagnetMenu, count(p, 5) + " " + p.containerMenu));
+        step(2, mc -> menu(mc).devShift(5));
+        onServer(5, p -> check("container: Shift names the item in the open filter and moves nothing", count(p, 5) == 5
+                && server(p).filters().getFirst().equals(of(Action.TAKE, 0, "minecraft:torch", "minecraft:bone")), server(p).toString()));
+        // The one in the hand is what is being set.
+        onServer(2, p -> {
+            p.getInventory().setItem(p.getInventory().selected, new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get()));
+            MagnetNetwork.sendState(p, true, true);
+        });
+        step(10, mc -> {
+            int hand = mc.player.getInventory().selected;
+            press(mc, hand, 0);
+            check("container: the magnet in hand stays there", mc.player.containerMenu.getCarried().isEmpty(), held(mc));
+            menu(mc).devPanel().devOpen(0);
+            TagBusCheck.mouseTo(mc, menu(mc).devPanel().devSlot(5)[0], menu(mc).devPanel().devSlot(5)[1]);
+        });
+        step(5, mc -> mc.screen.keyPressed(mc.options.keyHotbarSlots[mc.player.getInventory().selected].getKey().getValue(), 0, 0));
+        onServer(5, p -> check("container: nor does a number key take it away", p.getMainHandItem().is(FoxsTweaksItems.ITEM_MAGNET.get()) && count(p, 5) == 5,
+                p.getMainHandItem().toString()));
+        if (net.neoforged.fml.ModList.get().isLoaded("inventoryprofilesnext")) {
+            onServer(2, p -> {
+                p.getInventory().setItem(13, new ItemStack(Items.COBBLESTONE, 3));
+                p.getInventory().setItem(31, new ItemStack(Items.COBBLESTONE, 4));
+                p.getInventory().setItem(22, new ItemStack(FoxsTweaksItems.ITEM_MAGNET.get()));
+            });
+            step(10, mc -> {
+                shot("container-ipn");
+                dev.watdafawx.foxstweaks.client.compat.IpnBridge.devSort(menu(mc));
+            });
+            onServer(20, p -> check("container: Inventory Profiles Next sorts it, without a loss", p.containerMenu.getCarried().isEmpty()
+                    && p.getInventory().items.stream().anyMatch(s -> s.is(Items.COBBLESTONE) && s.getCount() == 7)
+                    && p.getMainHandItem().is(FoxsTweaksItems.ITEM_MAGNET.get()) && p.getInventory().countItem(FoxsTweaksItems.ITEM_MAGNET.get()) == 2,
+                    p.containerMenu.getCarried() + " " + p.getInventory().items));
+            onServer(2, p -> p.getInventory().items.replaceAll(s -> s == p.getMainHandItem() ? s : ItemStack.EMPTY));
+        }
+        onServer(2, p -> p.getInventory().setItem(p.getInventory().selected, ItemStack.EMPTY));
+        step(10, mc -> check("container: and once it is gone its window closes", mc.screen == null, "screen " + mc.screen));
+        onServer(2, p -> {
+            p.getInventory().setItem(0, new ItemStack(Items.COBBLESTONE, 12));
+            MagnetNetwork.sendState(p, true, false);
+        });
+        step(10, mc -> press(mc, 0, 0));
+        step(5, mc -> mc.screen.keyPressed(256, 0, 0));
+        onServer(5, p -> {
+            check("container: closing it puts back what was carried", p.containerMenu == p.inventoryMenu && p.inventoryMenu.getCarried().isEmpty()
+                    && p.getInventory().countItem(Items.COBBLESTONE) == 12, p.containerMenu + ", " + p.getInventory().countItem(Items.COBBLESTONE));
+            set(p, s -> s.withFlags(s.flags().toggled(0)));
+        });
     }
 
     /** The number of an entry as the screen has it. */
@@ -543,7 +682,7 @@ final class MagnetUiCheck {
             dev.watdafawx.foxstweaks.client.ZoneAdjuster.pull(2, true);
             dev.watdafawx.foxstweaks.client.ZoneAdjuster.finish(true);
         });
-        step(3, mc -> check("zones: the menu comes back to the page", mc.screen instanceof MagnetScreen m && m.devZone() != null,
+        step(10, mc -> check("zones: the menu comes back to the page", mc.screen instanceof MagnetScreen m && m.devSideOpen() && m.devZone() != null,
                 "screen " + mc.screen));
         onServer(5, p -> {
             var z = near(p).isEmpty() ? null : near(p).getFirst();
@@ -564,7 +703,7 @@ final class MagnetUiCheck {
             MagnetBlockerPicker.corner(mc.player.blockPosition().offset(-3, -1, 6));
             MagnetBlockerPicker.corner(mc.player.blockPosition().offset(3, -1, 11));
         });
-        step(5, mc -> {
+        step(10, mc -> {
             check("zones: the menu comes back with the list", mc.screen instanceof MagnetScreen m && m.devSideOpen() && m.devZone() == null,
                     "screen " + mc.screen);
             menu(mc).devOpenZone(0);
@@ -637,7 +776,7 @@ final class MagnetUiCheck {
             check("hud: a drag is saved", ClientConfig.MAGNET_HUD_X.get() != 0 || ClientConfig.MAGNET_HUD_Y.get() != 0,
                     ClientConfig.MAGNET_HUD_SPOT.get() + " " + ClientConfig.MAGNET_HUD_X.get() + " " + ClientConfig.MAGNET_HUD_Y.get());
         });
-        step(5, mc -> mc.setScreen(null));
+        step(5, mc -> mc.player.closeContainer());
         step(10, mc -> {
             shot("hud-moved");
             ClientConfig.MAGNET_HUD_SPOT.set(ClientConfig.MagnetHudSpot.LEFT_OF_HOTBAR);
@@ -677,7 +816,7 @@ final class MagnetUiCheck {
     /** Screenshots of tooltips as a player sees them, with the cursor resting on the button. */
     private static void tooltipShots() {
         step(5, mc -> {
-            mc.setScreen(null);
+            mc.player.closeContainer();
             FoxKit.PREFS.saveThemeMode(io.github.watdafawx.foxui.GuiKitTheme.Mode.LIGHT);
         });
         onServer(5, p -> {
@@ -716,6 +855,6 @@ final class MagnetUiCheck {
             TagBusCheck.mouseTo(mc, at[0], at[1]);
         });
         step(10, mc -> shot("tip-6-filter"));
-        step(3, mc -> mc.setScreen(null));
+        step(3, mc -> mc.player.closeContainer());
     }
 }

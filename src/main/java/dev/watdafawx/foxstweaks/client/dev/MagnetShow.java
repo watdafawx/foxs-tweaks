@@ -168,7 +168,7 @@ final class MagnetShow {
 
     /** Out of the menu: the drops lie there for a second, then the magnet does what it was set to. */
     private static void watch(Consumer<ServerPlayer> drops, int frames, int last) {
-        step(2, mc -> mc.setScreen(null));
+        step(2, mc -> mc.player.closeContainer());
         MagnetUi.onServer(4, p -> {
             clear(p);
             // Settings are kept off for a moment so that the start can be seen.
@@ -270,7 +270,7 @@ final class MagnetShow {
         say("Click a slot to open it.");
         press(mc -> panel(mc).devFilter(0), 0, 1300);
         say("Shift-click items in your inventory to put them in.");
-        step(2, mc -> panel(mc).clickInventory(1, true));
+        step(2, mc -> ((MagnetScreen) mc.screen).devShift(1));
         hold(1300);
         say("Take: it comes to you.");
         press("filter.do.take", 1300);
@@ -297,7 +297,7 @@ final class MagnetShow {
         open(-1);
         say("One filter can mix items, tags and whole mods. Open the next slot...");
         press(mc -> panel(mc).devFilter(1), 0, 900);
-        step(2, mc -> panel(mc).clickInventory(4, true));
+        step(2, mc -> ((MagnetScreen) mc.screen).devShift(4));
         hold(1100);
         say("...and click an entry for more choices.");
         press(mc -> panel(mc).devEntry(0), 0, 2200);

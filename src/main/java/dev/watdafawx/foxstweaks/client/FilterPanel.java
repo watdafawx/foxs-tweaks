@@ -19,6 +19,7 @@ import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.magnet.FilterList;
 import dev.watdafawx.foxstweaks.magnet.FilterList.Full;
 import dev.watdafawx.foxstweaks.magnet.MagnetFilter;
+import dev.watdafawx.foxstweaks.magnet.MagnetMenu;
 import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Action;
 import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Dest;
 import dev.watdafawx.foxstweaks.magnet.Rule;
@@ -35,13 +36,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
-import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.ClickType;
-import net.minecraft.world.inventory.InventoryMenu;
-import dev.watdafawx.foxstweaks.FoxsTweaksItems;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -59,8 +53,8 @@ import dev.watdafawx.foxstweaks.client.search.SearchAssist;
  * The filters of the magnet and the Magnetar, over two places. In the window: one row of filter slots with a badge for what
  * each does, the buttons for everything else (Others) and for a full inventory (No room), and the player's inventory. In a
  * panel to its left, the open filter: what it does, a grid of its entries (items, tags and mods, mixed) and a line for typing
- * one. The inventory works as anywhere, by the game's own clicks; Shift-click, or putting what is carried on a filter, only
- * puts the item's name there. A click on an
+ * one. The inventory is the game's own; Shift-click, or putting what is carried on a filter, only
+ * puts the item's name there ({@link MagnetWindow} sees to that). A click on an
  * entry opens a menu that sets its number and its conditions, turns it into a tag or a mod of that item or removes it. The wheel over
  * an entry sets its number too.
  *
@@ -75,7 +69,7 @@ public final class FilterPanel {
     /** Where the parts start in the panel. */
     private static final int VERBS = 20, GRID = 39;
     /** Below the row of slots. */
-    private static final int BADGE = 19, CHOICES = 32, HOTBAR = 56;
+    private static final int BADGE = 19, CHOICES = 32, HOTBAR = MagnetMenu.HOTBAR;
     private static final int MENU = 126, MENU_TAGS = 5, LINE = 17, TAG_H = 13;
     /** Entries one filter takes from the screen; an older one may hold more. */
     private static final int MOST = 54;
@@ -135,8 +129,8 @@ public final class FilterPanel {
     private int popoverOf;
     private @Nullable Component notice;
     private long noticeUntil;
-    /** The filter or the inventory slot the mouse button went down on, and where; the scrollbar. */
-    private int dragged = -1, taken = -1;
+    /** The filter the mouse button went down on, and where; the scrollbar. */
+    private int dragged = -1;
     /** The list of completions under the typed line, for what it was made, the lit one and the first in sight. */
     private List<FilterSuggest.Entry> found = List.of();
     private @Nullable String foundFor;
@@ -191,7 +185,8 @@ public final class FilterPanel {
         rebuild.run();
     }
 
-    private void commit() {
+    /** A number being typed is taken. */
+    void commit() {
         if (number != null)
             number.commit();
     }
@@ -209,30 +204,22 @@ public final class FilterPanel {
     void close() {
         commit();
         open = false;
-        dragged = taken = -1;
+        dragged = -1;
         tidy();
     }
 
-    /** Nothing stays on the mouse once the window is gone: the server puts it back among the rest. */
-    private void putBack() {
-        var minecraft = Minecraft.getInstance();
-        if (minecraft.player == null || carriedStack().isEmpty() || minecraft.getConnection() == null)
-            return;
-
-        minecraft.getConnection().send(new ServerboundContainerClosePacket(minecraft.player.inventoryMenu.containerId));
-        minecraft.player.inventoryMenu.setCarried(ItemStack.EMPTY);
-    }
-
-    /** Whether that point is on the window or one of its panels. */
-    private boolean onWindows(double mx, double my) {
-        return in(mx, my, x - 7, y, WIDTH + 14, height) || open && in(mx, my, px - 7, y, PANEL_W, height)
-                || mx >= x + WIDTH + 7 && mx < x + WIDTH + 7 + 120 && my >= y && my < y + height;
+    /** Open as it is in that one, which this one takes over from. */
+    void resume(FilterPanel was) {
+        open = was.open;
+        picked = was.picked;
+        page = was.page;
+        scroll = was.scroll;
+        line = was.line;
     }
 
     /** The window goes away, maybe only while JEI shows a recipe: the panel is still there afterwards. */
     void leave() {
         commit();
-        putBack();
         if (empty(filter()))
             open = false;
         tidy();
@@ -418,7 +405,7 @@ public final class FilterPanel {
         px = left - 7 - GAP - PANEL_W + 7;
         typed = null;
         number = null;
-        dragged = taken = -1;
+        dragged = -1;
         sliding = false;
         popover = null;
         cut.clear();
@@ -944,14 +931,6 @@ public final class FilterPanel {
         return in(mx, my, x, y + host.row(), WIDTH, BADGE + 10) ? page * FilterList.SLOTS + (int) (mx - x) / 18 : -1;
     }
 
-    private int invSlotAt(double mx, double my) {
-        for (int i = 0; i < 36; i++)
-            if (in(mx, my, slotX(i), slotY(i), 18, 18))
-                return i;
-
-        return -1;
-    }
-
     private boolean inGrid(double mx, double my) {
         return open && in(mx, my, px, y + GRID, INNER, rows * 18);
     }
@@ -964,18 +943,21 @@ public final class FilterPanel {
         return index < rules().size() ? index : -1;
     }
 
-    /** Whether that point is on the panel beside the window. */
-    boolean covers(double mx, double my, int height) {
-        return open && in(mx, my, px - 7, y, PANEL_W, height);
-    }
-
     void drawSlots(GuiGraphics g, int height) {
         GuiKitTheme t = theme.get();
 
         for (int i = 0; i < FilterList.SLOTS; i++)
             KitSprites.drawSlot(g, t, x + i * 18, y + host.row());
-        for (int i = 0; i < 36; i++)
-            KitSprites.drawSlot(g, t, slotX(i), slotY(i));
+        var items = Minecraft.getInstance().player.getInventory();
+        for (int i = 0; i < 36; i++) {
+            int sx = slotX(i), sy = slotY(i);
+            KitSprites.drawSlot(g, t, sx, sy);
+            // Lit: the open filter covers it.
+            if (filter() != null && !items.getItem(i).isEmpty() && filter().matches(items.getItem(i))) {
+                g.fill(sx, sy, sx + 18, sy + 18, t.btnSelectedBg | 0xFF000000);
+                g.fill(sx + 1, sy + 1, sx + 17, sy + 17, t.dark ? 0xFF3B5468 : 0xFF7FA6C4);
+            }
+        }
 
         if (!open)
             return;
@@ -985,34 +967,28 @@ public final class FilterPanel {
             KitSprites.drawSlot(g, t, px + i % COLUMNS * 18, y + GRID + i / COLUMNS * 18);
     }
 
-    /** @param pointing whether the Outputs panel is about the selected filter, which is framed then */
-    void render(GuiGraphics g, Font font, int mouseX, int mouseY, boolean pointing) {
+    /** @param pointing whether the Outputs panel is about the selected filter, which is framed then
+     * @param carried what is on the mouse, which the screen draws */
+    void render(GuiGraphics g, Font font, int mouseX, int mouseY, boolean pointing, ItemStack carried) {
         this.mouseX = mouseX;
         this.mouseY = mouseY;
 
         List<Component> lines = new ArrayList<>();
         pointed = ItemStack.EMPTY;
         renderRow(g, font, lines, pointing);
-        renderInventory(g, font, lines);
         if (filter() != null)
             renderPanel(g, font, filter(), lines);
 
         boolean over = onList(mouseX, mouseY);
         renderList(g, font);
 
-        boolean dragging = (dragged >= 0 || taken >= 0) && Math.hypot(mouseX - fromX, mouseY - fromY) > 4;
-        ItemStack carried = carriedStack();
-        if ((dragging && dragged >= 0 || !carried.isEmpty()) && mouseX >= 0) {
+        boolean dragging = dragged >= 0 && Math.hypot(mouseX - fromX, mouseY - fromY) > 4;
+        if (dragging && mouseX >= 0 && dragged < list().size() && !empty(list().get(dragged))) {
             g.pose().pushPose();
             g.pose().translate(0, 0, 300);
-            if (dragged >= 0 && dragged < list().size() && !empty(list().get(dragged)))
-                picture(g, font, list().get(dragged), mouseX - 8, mouseY - 8);
-            else {
-                g.renderItem(carried, mouseX - 8, mouseY - 8);
-                g.renderItemDecorations(font, carried, mouseX - 8, mouseY - 8);
-            }
+            picture(g, font, list().get(dragged), mouseX - 8, mouseY - 8);
             g.pose().popPose();
-        } else if (!over && !lines.isEmpty()) {
+        } else if (!dragging && !over && carried.isEmpty() && !lines.isEmpty()) {
             if (pointed.isEmpty())
                 g.renderComponentTooltip(font, lines, mouseX, mouseY);
             else
@@ -1085,35 +1061,11 @@ public final class FilterPanel {
         }
     }
 
-    private void renderInventory(GuiGraphics g, Font font, List<Component> lines) {
-        GuiKitTheme t = theme.get();
-        MagnetFilter f = filter();
-        var items = Minecraft.getInstance().player.getInventory();
-
-        for (int i = 0; i < 36; i++) {
-            ItemStack stack = items.getItem(i);
-            int sx = slotX(i) + 1, sy = slotY(i) + 1;
-            // Lit: the open filter covers it.
-            if (f != null && !stack.isEmpty() && f.matches(stack)) {
-                g.fill(sx - 1, sy - 1, sx + 17, sy + 17, t.btnSelectedBg | 0xFF000000);
-                g.fill(sx, sy, sx + 16, sy + 16, t.dark ? 0xFF3B5468 : 0xFF7FA6C4);
-            }
-            g.renderItem(stack, sx, sy);
-            g.renderItemDecorations(font, stack, sx, sy);
-        }
-
-        int slot = invSlotAt(mouseX, mouseY);
-        if (slot < 0)
-            return;
-
-        AbstractContainerScreen.renderSlotHighlight(g, slotX(slot) + 1, slotY(slot) + 1, 0);
-        ItemStack stack = items.getItem(slot);
-        if (stack.isEmpty())
-            return;
-
-        itemTip(stack, lines);
+    /** Below the tooltip of an item in the inventory: what Shift does with it. */
+    void hint(ItemStack stack, List<Component> lines) {
         if (host.editable())
-            lines.add(text(f == null ? "inventory" : entryOf(f, stack) >= 0 ? "inventory.listed" : "inventory.in").withStyle(ChatFormatting.GRAY));
+            lines.add(text(filter() == null ? "inventory" : entryOf(filter(), stack) >= 0 ? "inventory.listed" : "inventory.in")
+                    .withStyle(ChatFormatting.GRAY));
     }
 
     private void renderPanel(GuiGraphics g, Font font, MagnetFilter f, List<Component> lines) {
@@ -1215,7 +1167,8 @@ public final class FilterPanel {
         return new int[] {px - 1, y + typedAt - h - 1, w, h};
     }
 
-    private boolean onList(double mx, double my) {
+    /** Whether the list of completions is there. */
+    boolean onList(double mx, double my) {
         if (!listShown())
             return false;
 
@@ -1382,39 +1335,9 @@ public final class FilterPanel {
         return -1;
     }
 
-    /** What is on the mouse: the game's own carried stack, as in any inventory. */
-    private static ItemStack carriedStack() {
-        return Minecraft.getInstance().player.inventoryMenu.getCarried();
-    }
-
-    /**
-     * A click on the player's own inventory as its screen would send it, -1 for beside every window. There is no menu of our
-     * own: with none open the player's is the one the server listens to.
-     */
-    private void send(int slot, int button, ClickType type) {
-        var minecraft = Minecraft.getInstance();
-        var player = minecraft.player;
-        if (player.containerMenu != player.inventoryMenu)
-            return;
-
-        // The magnet whose settings these are stays where it is.
-        if (!host.magnetar() && slot >= 0 && (player.getInventory().getItem(slot).is(FoxsTweaksItems.ITEM_MAGNET.get())
-                || type == ClickType.SWAP && player.getInventory().getItem(button).is(FoxsTweaksItems.ITEM_MAGNET.get())))
-            return;
-
-        int at = slot < 0 ? AbstractContainerMenu.SLOT_CLICKED_OUTSIDE : slot < 9 ? InventoryMenu.USE_ROW_SLOT_START + slot : slot;
-        minecraft.gameMode.handleInventoryMouseClick(player.inventoryMenu.containerId, at, button, type, player);
-    }
-
-    /** An item of the inventory was clicked. A click picks it up; with Shift it goes into the open filter, else into the first empty slot. */
-    public void clickInventory(int slot, boolean shift) {
-        if (!shift) {
-            send(slot, 0, ClickType.PICKUP);
-            return;
-        }
-
-        ItemStack stack = Minecraft.getInstance().player.getInventory().getItem(slot);
-        if (stack.isEmpty() || !host.editable())
+    /** An item of the inventory was clicked with Shift: it goes into the open filter, else into the first empty slot. */
+    void put(ItemStack stack) {
+        if (!host.editable())
             return;
 
         commit();
@@ -1426,29 +1349,24 @@ public final class FilterPanel {
             page = (list().size() - 1) / FilterList.SLOTS;
     }
 
-    /** What comes before the widgets: the list of completions lies over them, and what is carried may go down anywhere. */
-    boolean clickedFirst(double mx, double my, int button) {
+    /** Whether an item let go there goes into a filter. */
+    boolean takes(double mx, double my) {
+        return filterAt(mx, my) >= 0 || inGrid(mx, my);
+    }
+
+    /** What comes before the widgets: the list of completions lies over them, and what is carried is only named in a filter. */
+    boolean clickedFirst(double mx, double my, int button, ItemStack carried) {
         if (button < 2 && onList(mx, my)) {
             pick(listRow(my));
             return true;
         }
 
-        ItemStack carried = carriedStack();
-        if (carried.isEmpty() || button > 1)
+        if (carried.isEmpty() || button > 1 || !takes(mx, my))
             return false;
 
-        if (filterAt(mx, my) >= 0 || inGrid(mx, my)) {
+        if (host.editable())
             dropAt(carried, mx, my);
-            return true;
-        }
-
-        // Beside every window it is thrown out, as anywhere.
-        if (!onWindows(mx, my)) {
-            send(-1, button, ClickType.PICKUP);
-            return true;
-        }
-
-        return false;
+        return true;
     }
 
     private boolean addItem(int index, ItemStack stack) {
@@ -1457,7 +1375,7 @@ public final class FilterPanel {
 
     boolean clicked(double mx, double my, int button) {
         commit();
-        int index = filterAt(mx, my), slot = invSlotAt(mx, my), part = entryAt(mx, my);
+        int index = filterAt(mx, my), part = entryAt(mx, my);
         fromX = mx;
         fromY = my;
 
@@ -1465,7 +1383,7 @@ public final class FilterPanel {
             return false;
 
         if (!host.editable())
-            return index >= 0 || slot >= 0;
+            return index >= 0;
 
         if (index >= 0) {
             // A slot opens when the button comes up again, as it may be dragged until then.
@@ -1489,27 +1407,14 @@ public final class FilterPanel {
             return true;
         }
 
-        if (slot < 0)
-            return inGrid(mx, my);
-
-        if (button == 0 && Screen.hasShiftDown() && carriedStack().isEmpty()) {
-            clickInventory(slot, true);
-            return true;
-        }
-
-        boolean empty = carriedStack().isEmpty();
-        send(slot, button, ClickType.PICKUP);
-        // It may be dragged on from here.
-        if (button == 0 && empty && !carriedStack().isEmpty())
-            taken = slot;
-        return true;
+        return inGrid(mx, my);
     }
 
-    /** Lets go: a filter where it was opens or closes, on another slot it takes that place; an item where it was, on a filter's slot or on the grid goes in. */
+    /** Lets go: a filter where it was opens or closes, on another slot it takes that place. */
     boolean released(double mx, double my) {
-        int filter = dragged, slot = taken, over = filterAt(mx, my);
+        int filter = dragged, over = filterAt(mx, my);
         boolean slid = sliding;
-        dragged = taken = -1;
+        dragged = -1;
         sliding = false;
 
         if (filter >= 0) {
@@ -1522,17 +1427,7 @@ public final class FilterPanel {
             return true;
         }
 
-        if (slot < 0)
-            return slid;
-
-        int onto = invSlotAt(mx, my);
-        // A drag onto a filter names the item there and brings it back; onto another slot it moves, as anywhere.
-        if (over >= 0 || inGrid(mx, my)) {
-            dropAt(carriedStack(), mx, my);
-            send(slot, 0, ClickType.PICKUP);
-        } else if (onto >= 0 && onto != slot && !carriedStack().isEmpty())
-            send(onto, 0, ClickType.PICKUP);
-        return true;
+        return slid;
     }
 
     /** The wheel over an entry, or over a slot with only one, sets its number; elsewhere on the row or the grid it scrolls. */
@@ -1579,7 +1474,7 @@ public final class FilterPanel {
 
     void dropAt(ItemStack stack, double mx, double my) {
         int over = filterAt(mx, my);
-        if (stack.isEmpty() || over < 0 && !inGrid(mx, my))
+        if (stack.isEmpty() || !host.editable() || over < 0 && !inGrid(mx, my))
             return;
 
         commit();
@@ -1591,9 +1486,6 @@ public final class FilterPanel {
     }
 
     boolean keyPressed(int keyCode, int scanCode) {
-        if (inventoryKey(keyCode, scanCode))
-            return true;
-
         boolean list = listShown();
         if (list && (keyCode == 264 || keyCode == 265)) {
             moveLit(keyCode == 264 ? 1 : -1);
@@ -1625,32 +1517,6 @@ public final class FilterPanel {
             back();
             return true;
         }
-
-        return false;
-    }
-
-    /** The drop, hotbar and off hand keys over an inventory slot. Not while something is being typed. */
-    private boolean inventoryKey(int keyCode, int scanCode) {
-        var options = Minecraft.getInstance().options;
-        int slot = invSlotAt(mouseX, mouseY);
-        if (slot < 0 || !carriedStack().isEmpty() || screen.getFocused() instanceof EditBox || screen.getFocused() instanceof Stepper s && s.typing())
-            return false;
-
-        if (options.keyDrop.matches(keyCode, scanCode)) {
-            send(slot, Screen.hasControlDown() ? 1 : 0, ClickType.THROW);
-            return true;
-        }
-
-        if (options.keySwapOffhand.matches(keyCode, scanCode)) {
-            send(slot, Inventory.SLOT_OFFHAND, ClickType.SWAP);
-            return true;
-        }
-
-        for (int i = 0; i < options.keyHotbarSlots.length; i++)
-            if (options.keyHotbarSlots[i].matches(keyCode, scanCode)) {
-                send(slot, i, ClickType.SWAP);
-                return true;
-            }
 
         return false;
     }
@@ -1721,10 +1587,6 @@ public final class FilterPanel {
     /** The completions on show. */
     public List<String> devFound() {
         return listShown() ? found.stream().map(FilterSuggest.Entry::value).toList() : List.of();
-    }
-
-    public String devHeld() {
-        return carriedStack().isEmpty() ? "" : BuiltInRegistries.ITEM.getKey(carriedStack().getItem()).toString();
     }
 
     public int devRows() {

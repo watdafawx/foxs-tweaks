@@ -11,8 +11,11 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.watdafawx.foxstweaks.FoxsTweaks;
 import dev.watdafawx.foxstweaks.FoxsTweaksComponents;
 import dev.watdafawx.foxstweaks.FoxsTweaksItems;
+import dev.watdafawx.foxstweaks.client.compat.FtbSidebarHide;
+import dev.watdafawx.foxstweaks.client.compat.MagnetTrashSlot;
 import dev.watdafawx.foxstweaks.magnet.MagnetBlocker;
 import dev.watdafawx.foxstweaks.magnet.MagnetBlocks;
+import dev.watdafawx.foxstweaks.magnet.MagnetMenu;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import dev.watdafawx.foxstweaks.magnet.MagnetZones;
 import net.minecraft.client.Minecraft;
@@ -29,10 +32,12 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -56,19 +61,15 @@ public final class MagnetClient {
         pinned.put(blocker.at(), blocker);
     }
 
+    /** What the server says anew while the window is open; it opens by its menu. */
     public static void receive(MagnetNetwork.State state) {
-        Minecraft mc = Minecraft.getInstance();
-        zones = state.zones();
-
-        if (state.open())
-            mc.setScreen(new MagnetScreen(state));
-        else if (mc.screen instanceof MagnetScreen screen)
+        zones(state.zones());
+        if (Minecraft.getInstance().screen instanceof MagnetScreen screen)
             screen.update(state);
     }
 
-    public static void receive(MagnetNetwork.MagnetBlockerState state) {
-        if (state.open())
-            Minecraft.getInstance().setScreen(new MagnetarScreen(state));
+    static void zones(List<MagnetZones.Zone> known) {
+        zones = known;
     }
 
     @SubscribeEvent
@@ -86,6 +87,7 @@ public final class MagnetClient {
         zones = List.of();
         showOutlines = false;
         pinned.clear();
+        MagnetWindow.forget();
     }
 
     @SubscribeEvent
@@ -297,7 +299,17 @@ public final class MagnetClient {
     @EventBusSubscriber(modid = FoxsTweaks.MODID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
     public static final class Setup {
         @SubscribeEvent
+        public static void onScreens(RegisterMenuScreensEvent event) {
+            event.register(MagnetMenu.MAGNET.get(), MagnetScreen::new);
+            event.register(MagnetMenu.MAGNETAR.get(), MagnetarScreen::new);
+        }
+
+        @SubscribeEvent
         public static void onClientSetup(FMLClientSetupEvent event) {
+            if (ModList.get().isLoaded("trashslot"))
+                event.enqueueWork(MagnetTrashSlot::register);
+            if (ModList.get().isLoaded("ftblibrary"))
+                event.enqueueWork(FtbSidebarHide::magnetWindows);
             event.enqueueWork(() -> ItemProperties.register(FoxsTweaksItems.ITEM_MAGNET.get(),
                     ResourceLocation.fromNamespaceAndPath(FoxsTweaks.MODID, "off"),
                     (stack, level, entity, seed) -> {

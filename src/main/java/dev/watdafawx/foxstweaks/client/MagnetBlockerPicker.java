@@ -32,6 +32,8 @@ public final class MagnetBlockerPicker {
     private static final double AIM = 64;
 
     private static MagnetNetwork.MagnetBlockerState picking;
+    /** Runs once its area is marked. */
+    private static Runnable then;
     /** Set instead while a zone of the magnet is being marked. */
     private static Consumer<MagnetZones.Zone> zone;
     /** Corners clicked on the floor still make a zone that holds what lies and bounces there. */
@@ -41,11 +43,12 @@ public final class MagnetBlockerPicker {
     private MagnetBlockerPicker() {
     }
 
-    static void start(MagnetNetwork.MagnetBlockerState state) {
+    static void start(MagnetNetwork.MagnetBlockerState state, Runnable marked) {
         zone = null;
         picking = state;
+        then = marked;
         first = null;
-        Minecraft.getInstance().setScreen(null);
+        MagnetWindow.leave();
     }
 
     /** Closes the screen; the zone between the next two corners goes to {@code done}. */
@@ -53,7 +56,7 @@ public final class MagnetBlockerPicker {
         picking = null;
         zone = done;
         first = null;
-        Minecraft.getInstance().setScreen(null);
+        MagnetWindow.leave();
     }
 
     private static MagnetZones.Zone zoneBetween(BlockPos a, BlockPos b) {
@@ -75,6 +78,7 @@ public final class MagnetBlockerPicker {
 
     private static void stop() {
         picking = null;
+        then = null;
         zone = null;
         first = null;
     }
@@ -143,10 +147,10 @@ public final class MagnetBlockerPicker {
         PacketDistributor.sendToServer(new MagnetNetwork.MagnetBlockerSave(next));
         if (MagnetClient.pinned.containsKey(next.at()))
             MagnetClient.pinned.put(next.at(), next);
-        var reopen = new MagnetNetwork.MagnetBlockerState(true, next, picking.canEdit(), picking.maxRange());
-        picking = null;
+        var done = then;
+        stop();
         mc.player.displayClientMessage(Component.empty(), true);
-        mc.setScreen(new MagnetarScreen(reopen));
+        done.run();
     }
 
     @SubscribeEvent

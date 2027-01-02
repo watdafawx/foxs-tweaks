@@ -1,5 +1,8 @@
 package dev.watdafawx.foxstweaks.client.compat;
 
+import dev.watdafawx.foxstweaks.client.MagnetWindow;
+import net.minecraft.client.Minecraft;
+
 /**
  * Which of our two Inventory Profiles Next buttons FTB's sidebar draws right now, so IPN's own copies can give way. Counted from
  * the drawing itself, because FTB does not draw a button the player hid in its edit mode. Names no FTB or IPN type.
@@ -19,9 +22,9 @@ public final class IpnOwnButtons {
         settingsUnseen = 0;
     }
 
-    /** Asked by IPN's button once a frame. */
+    /** Asked by IPN's button once a frame. On the magnet's and Magnetar's windows their corner belongs to the filter panel. */
     public static boolean giveWay(boolean editor) {
-        return (editor ? ++editorUnseen : ++settingsUnseen) <= 2;
+        return Minecraft.getInstance().screen instanceof MagnetWindow || (editor ? ++editorUnseen : ++settingsUnseen) <= 2;
     }
 
     /** For the dev check: whether our editor and settings buttons are drawn. */

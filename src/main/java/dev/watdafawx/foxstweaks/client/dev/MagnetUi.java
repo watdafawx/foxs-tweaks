@@ -377,6 +377,24 @@ public final class MagnetUi {
         });
     }
 
+    /** What is on the mouse, by its id. */
+    static String held(Minecraft mc) {
+        var carried = mc.player.containerMenu.getCarried();
+        return carried.isEmpty() ? "" : BuiltInRegistries.ITEM.getKey(carried.getItem()).toString();
+    }
+
+    /** Touches TrashSlot, so only used with it. */
+    private static final class Trash {
+        /** x, y, width, height of its slot, or null where there is no room for it. */
+        static int[] slot(net.minecraft.client.gui.screens.Screen screen) {
+            var slot = net.blay09.mods.trashslot.client.TrashSlotGuiHandler.getTrashSlotComponent();
+            if (slot == null || !slot.isVisible())
+                throw new IllegalStateException("TrashSlot shows nothing here");
+            var at = slot.getRectangle();
+            return at.getX() >= screen.width ? null : new int[] {at.getX(), at.getY(), at.getWidth(), at.getHeight()};
+        }
+    }
+
     /** Press at one place and let go at another. */
     static void mouse(Minecraft mc, double[] from, double[] to, int button) {
         mc.screen.mouseClicked(from[0], from[1], button);
@@ -492,7 +510,7 @@ public final class MagnetUi {
         shot(name);
         var screen = mc.screen;
         var window = (MagnetWindow) screen;
-        var panels = window.devPanels();
+        var panels = window.panels();
         var wrong = new ArrayList<String>();
         var areas = new ArrayList<int[]>();
         var names = new ArrayList<String>();
@@ -509,6 +527,16 @@ public final class MagnetUi {
             for (int[] b : panels.subList(i + 1, panels.size()))
                 if (over(w, b))
                     wrong.add("panels overlap: " + java.util.Arrays.toString(w) + " and " + java.util.Arrays.toString(b));
+        }
+
+        if (net.neoforged.fml.ModList.get().isLoaded("trashslot")) {
+            int[] trash = Trash.slot(screen);
+            info(name + " TrashSlot at " + java.util.Arrays.toString(trash));
+            if (trash != null && (trash[0] < 0 || trash[1] < 0 || trash[0] + trash[2] > screen.width || trash[1] + trash[3] > screen.height
+                    || panels.stream().anyMatch(w -> over(w, trash))))
+                wrong.add("TrashSlot covers a panel or leaves the screen: " + java.util.Arrays.toString(trash));
+            if (trash == null && screen.width >= 430)
+                wrong.add("no room for TrashSlot, on a screen that has it");
         }
 
         for (var child : screen.children())

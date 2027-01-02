@@ -44,9 +44,9 @@ final class AreaEditor {
         this.theme = theme;
     }
 
-    /** Closes the screen; the next two right-clicks in the world are opposite corners of the area. */
-    void markCorners() {
-        MagnetBlockerPicker.start(new MagnetNetwork.MagnetBlockerState(true, settings, canEdit, maxRange));
+    /** Closes the screen; the next two right-clicks in the world are opposite corners of the area, then {@code then} runs. */
+    void markCorners(Runnable then) {
+        MagnetBlockerPicker.start(new MagnetNetwork.MagnetBlockerState(settings, canEdit, maxRange), then);
     }
 
     /** Closes the screen; the area is pulled into shape where it is, then {@code then} runs. */

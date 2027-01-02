@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.193.6
+
+- The Magnet and Magnetar windows are now real inventory screens. They look the same, but everything you know from other
+  inventories works in them: spreading a stack by dragging, double click to gather, TrashSlot, Mouse Tweaks, sorting mods,
+  and JEI's and EMI's recipe keys.
+- Shift-click still adds an item to a filter, and an item carried or dragged onto a filter is still only named there.
+- TrashSlot's slot is on from the start in both windows and moves aside when a panel opens.
+- The magnet you are editing cannot be moved while its window is open.
+- Server and players need the same version again: both sides have to update.
+
 ## 1.193.5
 
 - Magnet and Magnetar filters: the #tag or @mod line now lists matching tags and mods as you type.

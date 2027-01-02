@@ -20,8 +20,10 @@ import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Action;
 import dev.watdafawx.foxstweaks.magnet.MagnetFilter.Dest;
 import dev.watdafawx.foxstweaks.magnet.MagnetFilter;
 import dev.watdafawx.foxstweaks.magnet.MagnetHeadBlockEntity;
+import dev.watdafawx.foxstweaks.magnet.MagnetMenu;
 import dev.watdafawx.foxstweaks.magnet.MagnetNetwork;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
@@ -44,7 +46,7 @@ final class MagnetarUiCheck {
 
     static void steps() {
         gallery(MagnetarUiCheck::galleryMagnetar);
-        step(2, mc -> mc.setScreen(null));
+        step(2, mc -> mc.player.closeContainer());
         onServer(5, p -> p.teleportTo(p.serverLevel(), bin.getX() + 0.5, bin.getY() + 1, bin.getZ() + 4.5, 180, 25));
         onServer(20, p -> {
             var held = new ItemStack(MagnetBlocks.ITEM_COLLECTOR_ITEM.get());
@@ -69,18 +71,33 @@ final class MagnetarUiCheck {
         });
         onServer(5, p -> MagnetNetwork.openMagnetBlocker(p, bin.above()));
         step(15, mc -> {
-            check("collector: its screen opens", mc.screen instanceof MagnetarScreen, "screen " + mc.screen);
+            check("collector: its screen opens, a container with the player's 36 slots", mc.screen instanceof MagnetarScreen
+                    && mc.screen instanceof AbstractContainerScreen<?> s && s.getMenu() instanceof MagnetMenu && s.getMenu().slots.size() == 36, "screen " + mc.screen);
             filters(mc).devPanel().devOpen(1);
-            filters(mc).devPanel().clickInventory(0, true);
+            filters(mc).devShift(0);
         });
         onServer(12, p -> check("collector: a click in the inventory makes a filter that stores it", collector(p).filters().filters().size() == 2
                 && collector(p).filters().filters().get(1).matches(new ItemStack(Items.DIAMOND_PICKAXE))
                 && collector(p).filters().filters().get(1).action() == Action.TAKE, collector(p).filters().toString()));
+        step(2, mc -> TagBusCheck.mouseTo(mc, filters(mc).devPanel().devSlot(0)[0], filters(mc).devPanel().devSlot(0)[1]));
+        step(5, mc -> mc.screen.keyPressed(mc.options.keyHotbarSlots[7].getKey().getValue(), 0, 0));
+        onServer(5, p -> check("collector: a number key moves the item under the mouse", p.containerMenu instanceof MagnetMenu
+                && p.getInventory().getItem(7).is(Items.DIAMOND_PICKAXE) && p.getInventory().getItem(0).isEmpty(), p.getInventory().getItem(7).toString()));
+        step(2, mc -> mouse(mc, filters(mc).devPanel().devSlot(7), filters(mc).devPanel().devSlot(7), 0));
+        step(7, mc -> {
+            int[] w = filters(mc).panels().getFirst();
+            mc.screen.mouseClicked(w[0] + 100, w[1] + 4, 0);
+            mc.screen.mouseDragged(w[0] + 60, w[1] + 4, 0, -40, 0);
+            mc.screen.mouseReleased(1, mc.screen.height - 2, 0);
+            check("collector: dragging the window throws nothing out", held(mc).equals("minecraft:diamond_pickaxe"), held(mc));
+            mouse(mc, new double[] {w[0] + 60, w[1] + 4}, new double[] {w[0] + 60, w[1] + 4}, 1);
+            mouse(mc, filters(mc).devPanel().devSlot(7), filters(mc).devPanel().devSlot(7), 0);
+        });
         step(25, mc -> {
             var c = (ItemCollectorBlockEntity) mc.level.getBlockEntity(bin.above());
             var seen = mc.level.getCapability(Capabilities.FluidHandler.BLOCK, bin.above(), Direction.UP);
             check("tank: the client sees the same amount", c.xp().points() == 107_000_000 && seen.getFluidInTank(0).getAmount() == 107_000_000L * CollectorXp.rate(c.xp().fluid()), c.xp().points() + " " + seen.getFluidInTank(0));
-            mc.setScreen(null);
+            mc.player.closeContainer();
         });
     }
 
@@ -156,7 +173,7 @@ final class MagnetarUiCheck {
         step(10, mc -> shot(name + "magnetar-output-tooltip"));
         step(2, mc -> {
             TagBusCheck.mouseTo(mc, 1, 1);
-            mc.setScreen(null);
+            mc.player.closeContainer();
         });
     }
 
@@ -298,7 +315,7 @@ final class MagnetarUiCheck {
             MagnetBlocker d = collector(p).area();
             check("magnetar: the side looked at was pulled", d.size().equals(new Vec3i(7, 5, 10)), d.size() + " " + d.offset());
         });
-        step(3, mc -> check("magnetar: its window comes back after shaping",
+        step(10, mc -> check("magnetar: its window comes back after shaping",
                 mc.screen instanceof MagnetarScreen, "screen " + mc.screen));
         step(3, mc -> click(mc, "foxstweaks.magnetar.mark"));
         step(5, mc -> {
@@ -306,12 +323,12 @@ final class MagnetarUiCheck {
             MagnetBlockerPicker.corner(bin.above().offset(-3, -1, -2));
             MagnetBlockerPicker.corner(bin.above().offset(5, -1, 4));
         });
-        step(5, mc -> check("magnetar: the window comes back after marking",
+        step(10, mc -> check("magnetar: the window comes back after marking",
                 mc.screen instanceof MagnetarScreen, "screen " + mc.screen));
         sideSteps();
         step(2, mc -> filters(mc).devPanel().devOpen(0));
         viewerDrag("magnetar-viewer", p -> collector(p).filters().filters().getFirst().rules());
-        step(2, mc -> mc.setScreen(null));
+        step(2, mc -> mc.player.closeContainer());
     }
 
     /** The unfolded block: the middle faces the player, and clicks go through what a face can take. */
