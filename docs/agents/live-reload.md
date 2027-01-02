@@ -1,6 +1,6 @@
 # Live reload: work on a screen in the running game
 
-Scope: `tools/live.ps1`, `tools/live/{Live,Parts}.java`, `client/dev/{LiveReload,LiveAgain,LiveMixins,LiveScreens,ExampleMock,MagnetLive,WiresLive,DevWorld}`, the `live` run and
+Scope: `tools/live.ps1`, `tools/live/{Live,Parts}.java`, `client/dev/{LiveReload,LiveAgain,LiveMixins,LiveScreens,ExampleMock,MagnetLive,WiresLive,DevWorld}` (a screen that asks the server for more once it is open holds the picture until the answer is in: `WiresLive#waiting`), the `live` run and
 `liveClasspath` task in `build.gradle`. Split out of [AGENTS.md](../../AGENTS.md).
 
 One dev client stays open on rig, on a screen. **Saving a file is all it takes**: a watcher on FOX compiles it, swaps it into the client and saves

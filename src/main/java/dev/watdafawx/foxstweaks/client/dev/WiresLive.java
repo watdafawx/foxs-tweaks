@@ -14,6 +14,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.NodeRef;
+import dev.watdafawx.foxstweaks.wires.SlotRules;
 import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.WireNet;
 import dev.watdafawx.foxstweaks.wires.WireNetwork;
@@ -22,6 +23,7 @@ import dev.watdafawx.foxstweaks.wires.node.WireNodeEntity;
 import dev.watdafawx.foxstweaks.wires.node.WireNodePlacement;
 import dev.watdafawx.foxstweaks.wires.node.WireNodes;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -101,6 +103,13 @@ final class WiresLive {
         }
     }
 
+    /** Until when the slot panel's answer from the server is waited for, so that the picture is not of it still looking. 0: not at all. */
+    private static volatile long looking;
+
+    static boolean waiting() {
+        return System.currentTimeMillis() < looking;
+    }
+
     /** The panel of one wire: the client picks it once the chart has arrived. */
     private static Kind wanted;
     private static boolean listening;
@@ -123,6 +132,43 @@ final class WiresLive {
         }
 
         open(p);
+    }
+
+    /**
+     * The window of the item wire into the furnaces with the slot panel of that end open: fuel chosen for both, an ore slot for the
+     * first alone. That wire is the only item wire left, so that it is the one picked.
+     */
+    static void slots(ServerPlayer p) {
+        var level = p.serverLevel();
+        var graph = WireStore.get(p.server).current(p).graph;
+        var store = graph.boxOf(WireNodePlacement.findAt(level, home.offset(8, 0, 0)).getUUID()).id();
+        var furnaces = graph.boxOf(WireNodePlacement.findAt(level, home.offset(12, 0, 0)).getUUID()).id();
+        var first = WireNodePlacement.findAt(level, home.offset(12, 0, 0)).getUUID();
+
+        for (var wire : List.copyOf(graph.wires().values()))
+            if (wire.kind() == Kind.ITEM && !(wire.from() == store && wire.to() == furnaces))
+                graph.removeWire(wire.id());
+
+        var wire = graph.wires().values().stream().filter(w -> w.kind() == Kind.ITEM).findFirst().orElseThrow();
+        graph.updateWire(wire.withSlots(wire.slots().with(false, List.of(
+                new SlotRules.Rule(Optional.empty(), 1, 0, Direction.NORTH, "minecraft:furnace", "fuel", true, false, List.of("minecraft:coal", "minecraft:charcoal")),
+                new SlotRules.Rule(Optional.of(first), 0, 0, Direction.UP, "minecraft:furnace", "", true, false, List.of("#c:raw_materials"))))));
+
+        var done = new boolean[1];
+        var until = System.currentTimeMillis() + 8000;
+        looking = until;
+        Consumer<ClientTickEvent.Post> open = event -> {
+            if (Minecraft.getInstance().screen instanceof WireSettingsScreen window && window.devCell(1) != null)
+                looking = 0;
+
+            if (!done[0] && System.currentTimeMillis() < until && Minecraft.getInstance().screen instanceof WireSettingsScreen window
+                    && window.devAll().get("slots_to") instanceof AbstractWidget key) {
+                done[0] = true;
+                key.onClick(key.getX() + 1, key.getY() + 1);
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(open);
+        panel(p, Kind.ITEM);
     }
 
     /** The panel of the item wire with the block of one of its ends open. */

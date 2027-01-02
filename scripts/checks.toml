@@ -171,23 +171,6 @@ files = ["tagpattern/**", "client/tagpattern/**", "mixin/TagPatternProviderMixin
 files = ["client/compat/Ipn*", "mixin/Ipn*", "client/dev/IpnSidebarCheck.java"]
 [lnetCheck]
 files = ["lnet/**", "client/lnet/**"]
-[wireWorldShot]
-# Wiring in the world: pulls and the round menu of the Wire Tool, the lines, the banner, redstone.
-files = ["client/dev/WireWorldShot.java", "client/wires/WireHandClient.java", "client/wires/WireLines.java", "client/wires/WirePull.java", "client/wires/WireWheelScreen.java", "client/wires/node/**", "wires/WireHand.java", "wires/WireWheel.java", "wires/WireView.java", "wires/node/WireToolItem.java", "wires/node/WireNodeEvents.java"]
-[wireLinesShot]
-# How links look: both styles, every state and extra, the Lines menu, frame times with 160 of them.
-files = ["client/wires/WireLines.java", "client/wires/WirePen.java", "client/wires/WireInk.java", "client/wires/WireBuffers.java", "client/dev/WireLinesCost.java", "client/wires/WireCurve.java", "client/wires/WireCargo.java", "client/wires/ChemicalIcon.java", "client/dev/WireLinesShot.java"]
-[wiresMeShot]
-# With AE2 and real clicks: the link, a node from the ME storage and a crafted one, a wire that keeps a chest stocked.
-files = ["wires/me/**", "client/wires/WiresScreen.java", "client/wires/WireSettingsScreen.java", "client/wires/WireUpgradeMenu.java", "client/wires/WireLook.java", "client/dev/WiresMeShot.java", "dev/MeWorkshop.java"]
-[wireSlotsShot]
-# Choosing slots: five furnaces with real clicks, the panel in every size and both themes, picking in a furnace, Mekanism machines and an inscriber.
-files = ["client/wires/WireSlotPanel.java", "client/wires/WirePick.java", "client/wires/WireSettingsScreen.java", "wires/SlotView.java", "wires/engine/SlotMatch.java", "wires/engine/SlotProbe.java", "client/dev/WireSlotsShot.java"]
-[wiresShot]
-# The whole way too: nodes, chart, engine. WireGraph for the places of boxes.
-files = ["client/dev/WiresShot.java", "client/dev/WiresLive.java", "client/wires/WirePath.java", "client/wires/Wire[!HLPW]*.java", "client/wires/WireLa*.java", "client/wires/WireLook.java", "client/wires/WireLevels.java", "client/wires/AmountText.java", "client/wires/ChemicalIcon.java", "client/wires/WireHighlight.java", "client/wires/node/**", "wires/WireGraph.java", "wires/WireNetwork.java", "wires/WireHub.java", "wires/WireManage.java", "wires/WireSnapshot.java", "client/dev/WiresGuest.java"]
-[wiresShot.lines]
-"client/FoxsTweaksKeys.java" = "WIRE_FRAMES"
 [variantCrafterCheck]
 files = ["ae2variant/**"]
 [infuserCheck]
@@ -371,12 +354,14 @@ files = []
 [hologramSimpleKCheck.lines]
 "client/HologramCreatorScreen.java" = "[bB]lueprint|[sS]hortcutSheet"
 
-# --- Wires
+# --- Wires. One area, one check: a new file of the Wires gets its place here in the same change.
 [wireNodesCheck]
-files = ["wires/node/**", "dev/WireNodesCheck.java"]
+# WiresLive is only what tools/live.ps1 opens: this is the cheapest Wires run that at least compiles it.
+files = ["wires/node/**", "dev/WireNodesCheck.java", "client/dev/WiresLive.java"]
 
 [wiresCheck]
-files = ["wires/engine/**", "wires/carry/**", "wires/*.java", "dev/WiresCheck.java", "mixin/WaystoneWireToolMixin.java", "dev/WireNetsCheck.java", "dev/WireHandCheck.java", "dev/WireLevelsCheck.java", "dev/WireSignalsCheck.java", "dev/WireSettingsCheck.java", "dev/ScriptedPlayer.java", "mixin/SignalGetterWireMixin.java", "mixin/RedStoneWireBlock*.java"]
+# The engine and the wiring rules. Chosen slots (engine/*Slots, Slot*) and souls have checks of their own.
+files = ["wires/engine/[!ABMSW]*.java", "wires/engine/Me[A-RT-Z]*.java", "wires/engine/MeSource.java", "wires/engine/Wire[!S]*.java", "wires/engine/WireSignals.java", "wires/carry/**", "wires/[!S]*.java", "wires/Split.java", "wires/Status.java", "dev/WiresCheck.java", "mixin/WaystoneWireToolMixin.java", "dev/WireNetsCheck.java", "dev/WireHandCheck.java", "dev/WireLevelsCheck.java", "dev/WireSignalsCheck.java", "dev/WireSettingsCheck.java", "dev/ScriptedPlayer.java", "mixin/SignalGetterWireMixin.java", "mixin/RedStoneWireBlock*.java"]
 
 [wireSlotsCheck]
 # Chosen slots of an item wire: five furnaces, sides, slots that are gone, what the window asks. Needs run-wires-slots/mods (Mekanism).
@@ -395,3 +380,49 @@ files = ["client/dev/WireSoulsShot.java"]
 [wiresMeCheck]
 # The linked Wire Tool, nodes and upgrades from the ME storage or autocrafted, wires that craft; every way that can fail.
 files = ["wires/me/**", "wires/engine/WireCrafts.java", "wires/engine/MePort.java", "wires/engine/Route.java", "wires/WireHand.java", "wires/WireLinks.java", "wires/WireUndo.java", "wires/WireManage.java", "wires/node/WireNodeEntity.java", "wires/node/WireNodePlacement.java", "dev/WireMeCheck.java", "dev/MeWorkshop.java", "dev/ScriptedPlayer.java"]
+
+[wireWorldShot]
+# Wiring in the world: pulls and the round menu of the Wire Tool, the lines one can aim at, the banner, redstone.
+files = ["client/dev/WireWorldShot.java", "client/wires/WireHandClient.java", "client/wires/WireGroups.java", "client/wires/WirePull.java", "client/wires/WireWheelScreen.java", "client/wires/node/**", "wires/WireHand.java", "wires/WireWheel.java", "wires/WireView.java", "wires/node/WireToolItem.java", "wires/node/WireNodeEvents.java"]
+[wireWorldShot.lines]
+"client/wires/WireLines.java" = "[aA]im|devLinks|devMiddle|devDrawn"
+
+[wireLinesShot]
+# How links look: both styles, every state and extra, the Lines menu, frame times with 160 of them.
+files = ["client/wires/WireLines.java", "client/wires/WirePen.java", "client/wires/WireInk.java", "client/wires/WireBuffers.java", "client/dev/WireLinesCost.java", "client/wires/WireCurve.java", "client/wires/WireCargo.java", "client/wires/ChemicalIcon.java", "client/dev/WireLinesShot.java"]
+
+[wiresMeShot]
+# With AE2 and real clicks: the link, a node from the ME storage and a crafted one, a wire that keeps a chest stocked.
+files = ["wires/me/**", "client/wires/WireUpgradeMenu.java", "client/dev/WiresMeShot.java", "dev/MeWorkshop.java"]
+[wiresMeShot.lines]
+# Of the chart and the window only what is about crafting and the ME storage; the rest is wiresShot's.
+"client/wires/WiresScreen.java" = "[cC]raft|[sS]tored|[mM]issing|STOCKED|MeLink"
+"client/wires/WireSettingsScreen.java" = "[cC]raft|[sS]tored|[mM]issing|STOCKED|MeLink|[sS]tock"
+"client/wires/WireLook.java" = "[cC]raft|[sS]tored|[mM]issing|STOCKED|MeLink"
+
+[wireSlotsShot]
+# Choosing slots: five furnaces with real clicks, the panel in every size and both themes, picking in a furnace, Mekanism machines and an inscriber.
+files = ["client/wires/WireSlotPanel.java", "client/wires/WireSlots.java", "client/wires/WirePick.java", "client/wires/WireSettingsScreen.java", "wires/SlotView.java", "wires/engine/SlotMatch.java", "wires/engine/SlotProbe.java", "client/dev/WireSlotsShot.java"]
+
+# The chart, on rig, in four parts that also run alone (-PwireShot<Part>). What all of them stand on runs all four at once.
+[wiresShot]
+files = ["client/wires/WiresScreen.java", "client/wires/WiresClient.java", "client/wires/WireChart.java", "client/wires/WireLook.java", "wires/WireNetwork.java", "wires/WireSnapshot.java"]
+includes = ["wiresShot:chart", "wiresShot:hands", "wiresShot:levels", "wiresShot:networks"]
+["wiresShot:chart"]
+# The overview, a box up close, the window of a wire and its filters, moving, grouping, the window's size, themes. WireGraph for the places of boxes.
+files = ["client/wires/WireFocus.java", "client/wires/WireLayout.java", "client/wires/WirePath.java", "client/wires/WireSettingsScreen.java", "client/wires/WireSideView.java", "client/wires/WireSlots.java", "client/wires/WireStepper.java", "client/wires/AmountText.java", "wires/WireGraph.java"]
+args = "-PwireShotChart"
+["wiresShot:hands"]
+# Nodes put on blocks by hand, a wire from the chart, items that move, Show in the world.
+files = ["client/wires/WireHighlight.java"]
+args = "-PwireShotHands"
+["wiresShot:levels"]
+# Chemicals and Source, upgrades of a wire and of a network (needs Mekanism and Ars Nouveau).
+files = ["client/wires/WireLevels.java", "client/wires/WireUpgradeMenu.java", "client/wires/WireSettingsScreen.java", "client/wires/ChemicalIcon.java", "wires/WireManage.java"]
+args = "-PwireShotLevels"
+["wiresShot:networks"]
+# Several networks, members, links, a second client as a friend, frames on blocks, 400 wires.
+files = ["client/wires/WireNetPanel.java", "client/wires/WireNetTabs.java", "client/wires/node/**", "wires/WireHub.java", "wires/WireManage.java", "client/dev/WiresGuest.java"]
+args = "-PwireShotNetworks"
+["wiresShot:networks".lines]
+"client/FoxsTweaksKeys.java" = "WIRE_FRAMES"

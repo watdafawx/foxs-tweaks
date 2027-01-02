@@ -338,7 +338,7 @@ public final class LiveReload {
     }
 
     private static void frame(Minecraft mc) {
-        if (showing == null || opener != null || nothing(mc) || mc.getOverlay() != null || ++frames < FRAMES || ticks < TICKS)
+        if (showing == null || opener != null || nothing(mc) || mc.getOverlay() != null || ++frames < FRAMES || ticks < TICKS || WiresLive.waiting())
             return;
 
         var request = showing;

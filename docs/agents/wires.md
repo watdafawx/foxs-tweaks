@@ -319,7 +319,17 @@ from 2000 types, power and fluid. About 2 minutes. Mods in `run-wires-bench/mods
   part, `-PwireLinks=160` only that many, `-PwireProfile` adds where time and garbage come from. `clip3-*` Glow, `clip4-*` a new link.
 - `runWiresShot` (on rig, `run-wires-gui/`): the chart with real clicks, the window of a wire, tabs, resizing, links, frames in the world, 400 wires (`WiresScreen#devCost`, ms a frame). It also starts a
   second client (`WiresGuest`, folder `run-wires-gui/guest`) that joins as a real second player, is invited, wires, and is taken off.
-- To work on its look: `tools\live.ps1 -Start -Screen wires -Dir run-wires-gui` ([live-reload.md](live-reload.md)); sample data in `client/dev/WiresLive`.
+  It has four parts that also run alone, each building its own blocks (`-PwireShotChart`, `-PwireShotHands`, `-PwireShotLevels`,
+  `-PwireShotNetworks`; `wiresShot:<part>` in `scripts/checks.toml`): the chart itself; wiring by hand and Show; speed levels (Mekanism,
+  Ars Nouveau); networks, the second client, frames and 400 wires. Alone, the report is `foxstweaks-wires-shot-<parts>-check.txt`.
+  A part must not lean on what an earlier one left behind.
+- **What is headless and what is not:** what wires do is in the headless checks above. The `*Shot` checks keep every assertion that
+  follows a real click, key or picture, also those that then ask the server what was saved: sending the packet instead would no
+  longer prove that the screen sends it.
+- To work on the screens, live ([live-reload.md](live-reload.md)): `tools\live.ps1 -Start -Screen wires -Dir run-wires-gui`, then
+  `-Open` one of `wires` (the chart), `wires-item`, `-fluid`, `-power`, `-chemical`, `-source`, `-redstone`, `-soul` (the window of
+  such a wire), `wires-sides*` (picking a side), `wires-slots` (the slot panel). Real blocks, nodes and statuses, made by
+  `client/dev/WiresLive`.
 
 ## The chart (`client/wires/`)
 Made to stay calm with many wires: the overview shows only which box feeds which, one box up close shows its wires, a window over the chart

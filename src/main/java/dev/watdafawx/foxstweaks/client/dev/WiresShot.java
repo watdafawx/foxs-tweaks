@@ -62,8 +62,10 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /**
  * Dev-only check of the wiring chart; {@code build.bat runWiresShot} (game dir {@code run-wires-gui/}). Builds a base
  * of real blocks and nodes, then works the chart with real mouse and key events and compares with what the server saved; the
- * statuses are the engine's own. Last it places two nodes by hand, wires them in the chart and watches items arrive. Writes
- * {@code foxstweaks-wires-shot-check.txt} and quits. Needs no other mod; with AE2 it also shows that mod's skin.
+ * statuses are the engine's own. Then it places two nodes by hand, wires them in the chart and watches items arrive, and goes
+ * on to speed levels and to shared networks with a second client. Writes {@code foxstweaks-wires-shot-check.txt} and quits.
+ * These four are parts that also run alone ({@link #PARTS}; the report's name then says which). Needs no other mod; with AE2
+ * it also shows that mod's skin.
  */
 public final class WiresShot {
     private static final org.slf4j.Logger LOG = LogUtils.getLogger();
@@ -140,9 +142,53 @@ public final class WiresShot {
 
     // ---- the script
 
+    private static final List<String> PARTS = List.of("chart", "hands", "levels", "networks");
+
+    /** Which parts to run ({@code -PwireShotChart} and so on, see scripts/checks.toml); with none asked for, all of them. */
+    private static boolean part(String name) {
+        return asked(name) || PARTS.stream().noneMatch(WiresShot::asked);
+    }
+
+    private static boolean asked(String part) {
+        return Boolean.getBoolean("foxstweaks.wireShot." + part);
+    }
+
     private static void script() {
         // Takes a minute to start, so early; it joins when it is told to.
-        step(1, mc -> WiresGuest.launch(mc));
+        if (part("networks"))
+            step(1, mc -> WiresGuest.launch(mc));
+
+        if (part("chart"))
+            chart();
+        else
+            setUp();
+
+        if (part("hands"))
+            hands();
+
+        if (part("levels"))
+            levels();
+
+        if (part("networks"))
+            networks();
+    }
+
+    /** What the chart part does first, for a run without it: every part builds its own blocks from {@link #base}. */
+    private static void setUp() {
+        step(40, mc -> server(mc, (graph, player) -> {
+            player.serverLevel().setDayTime(5000);
+            base = player.blockPosition().offset(0, 0, 6);
+        }));
+        step(5, mc -> {
+            FoxKit.PREFS.saveThemeMode(GuiKitTheme.Mode.DARK);
+            FoxKit.PREFS.saveGlass(false);
+            mc.resizeDisplay();
+            away(mc);
+        });
+    }
+
+    /** The chart itself, worked over a made base: the overview, a wire's window, one box, moving and grouping, every size and theme. */
+    private static void chart() {
         step(40, mc -> server(mc, WiresShot::seed));
         step(20, mc -> openChart());
         step(5, mc -> {
@@ -623,9 +669,11 @@ public final class WiresShot {
             FoxKit.PREFS.saveGlass(false);
             scale(mc, 3);
         });
+    }
 
-        // ---- the whole way: nodes put on blocks by hand, a wire from the chart, items that move
-        step(10, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
+    /** The whole way: nodes put on blocks by hand, a wire from the chart, items that move. */
+    private static void hands() {
+        step(10, mc -> mc.setScreen(null));
         step(30, mc -> server(mc, WiresShot::twoBarrels));
         step(5, mc -> look(mc, from));
         step(10, mc -> use(mc));
@@ -678,8 +726,6 @@ public final class WiresShot {
         shot("i1-empty", true);
         step(3, mc -> key(mc, GLFW.GLFW_KEY_ESCAPE));
         step(1, mc -> check("Escape closes the empty chart", mc.screen == null, String.valueOf(mc.screen)));
-        levels();
-        networks();
     }
 
     // ---- chemicals, Source and speed levels
@@ -1813,7 +1859,9 @@ public final class WiresShot {
         REPORT.add(failures == 0 ? "ALL PASS" : failures + " FAILED");
 
         try {
-            Files.write(mc.gameDirectory.toPath().resolve("foxstweaks-wires-shot-check.txt"), REPORT);
+            // One report a set of parts: checks running side by side are pulled into the same folder.
+            var parts = PARTS.stream().filter(WiresShot::asked).map(p -> "-" + p).collect(java.util.stream.Collectors.joining());
+            Files.write(mc.gameDirectory.toPath().resolve("foxstweaks-wires-shot" + parts + "-check.txt"), REPORT);
         } catch (Exception e) {
             LOG.error("could not write the wires report", e);
         }

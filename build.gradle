@@ -955,6 +955,10 @@ neoForge {
             client()
             gameDirectory = file('run-wires-gui')
             systemProperty 'foxstweaks.wiresShot', 'true'
+            // -PwireShotChart, -PwireShotHands, -PwireShotLevels, -PwireShotNetworks: only those parts. None: all.
+            ['chart', 'hands', 'levels', 'networks'].each {
+                if (project.hasProperty("wireShot${it.capitalize()}")) systemProperty "foxstweaks.wireShot.$it", 'true'
+            }
         }
 
         // Dev-only check and screenshots of choosing slots for a wire, also in the screens of machines (client/dev/WireSlotsShot), on rig.

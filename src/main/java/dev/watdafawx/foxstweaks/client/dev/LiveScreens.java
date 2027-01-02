@@ -47,7 +47,8 @@ final class LiveScreens {
                 wire("redstone", Kind.REDSTONE), wire("soul", Kind.SOUL),
                 sides("wires-sides", 0, null, false), sides("wires-sides-picked", 0, net.minecraft.core.Direction.UP, false),
                 sides("wires-sides-alone", 0, null, true),
-                sides("wires-sides-me", 0, null, false));
+                sides("wires-sides-me", 0, null, false),
+                served("wires-slots", "the window of an item wire with the slot panel of its target", List.of(), WiresLive::base, WiresLive::slots));
     }
 
     private static Entry sides(String name, int end, net.minecraft.core.Direction face, boolean alone) {
