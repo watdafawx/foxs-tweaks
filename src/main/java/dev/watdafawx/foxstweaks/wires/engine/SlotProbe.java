@@ -160,7 +160,10 @@ public final class SlotProbe {
             return "pick.no_screen";
 
         // Claims are only asked about the world the player is in, and the screens of mods look for the block there.
-        if (level != player.level() || !vanilla && !level.getChunkSource().chunkMap.getPlayers(new ChunkPos(pos), false).contains(player))
+        if (level != player.level())
+            return "pick.dimension";
+
+        if (!vanilla && !level.getChunkSource().chunkMap.getPlayers(new ChunkPos(pos), false).contains(player))
             return "pick.far";
 
         if (!WireHand.mayOpen(player, level, pos))

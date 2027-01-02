@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.193.9
+
+- "Pick in machine" for a block in another dimension now says so, instead of telling you to go closer.
+
 ## 1.193.8
 
 - Wires: choose the slots an item wire takes from and puts into, each with a filter of its own. One wire can keep lava buckets in the fuel slot of

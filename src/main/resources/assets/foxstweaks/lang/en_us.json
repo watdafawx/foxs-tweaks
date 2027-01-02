@@ -1945,6 +1945,7 @@
   "foxstweaks.wires.gui.slots.pick_in.tip": "Opens the block's own screen. Click a slot there to choose it. Nothing in it is moved.",
   "foxstweaks.wires.gui.slots.pick.unloaded": "That block is not loaded now",
   "foxstweaks.wires.gui.slots.pick.no_screen": "That block has no screen to pick in",
+  "foxstweaks.wires.gui.slots.pick.dimension": "That block is in another dimension: use the slot boxes in the panel",
   "foxstweaks.wires.gui.slots.pick.far": "Go closer: that block is too far away to show its screen",
   "foxstweaks.wires.gui.slots.pick.protected": "You may not open that block",
   "foxstweaks.wires.gui.slots.pick.busy": "Close the other screen first",
