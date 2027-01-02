@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.193.5
+
+- Magnet and Magnetar filters: the #tag or @mod line now lists matching tags and mods as you type.
+- The inventory in the Magnet and Magnetar windows works like any other: pick up and move items, drop key, number keys, off hand key.
+- Shift-click adds an item to a filter straight away, or carry it there.
+- Items there show their full tooltip, mod name included.
+- A filter entry's menu is tidier: item, mod and name at the top, the tags in their own list.
+- The tooltip of a filter with several entries no longer splits them apart.
+- Pictures on the Magnet's and Magnetar's buttons are a little smaller, with room around them.
+
 ## 1.193.4
 
 - Data Workbench: new layout. Every page has the same title bar (page name, item, Auto, Reload, settings), its own controls under it, and its

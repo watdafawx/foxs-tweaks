@@ -232,6 +232,9 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (FoxKit.POPOVERS.open(this) == null && panel.clickedFirst(mouseX, mouseY, button))
+            return true;
+
         if (super.mouseClicked(mouseX, mouseY, button))
             return true;
 
@@ -281,7 +284,7 @@ public abstract class MagnetWindow extends Screen implements KitScaled, GhostFil
         // An open popover has the first say about Escape, then the panels.
         boolean typing = getFocused() instanceof Stepper s && s.typing();
         if (FoxKit.POPOVERS.open(this) == null) {
-            if (panel.keyPressed(keyCode))
+            if (panel.keyPressed(keyCode, scanCode))
                 return true;
             if (keyCode == 256 && side && !typing) {
                 toggleSide();

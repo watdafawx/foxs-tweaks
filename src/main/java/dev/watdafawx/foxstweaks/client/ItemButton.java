@@ -31,14 +31,20 @@ class ItemButton extends KitButton {
         void draw(GuiGraphics g, int x, int y, int color);
     }
 
-    /** The item at its own 16 px, so that no pixel of it is scaled: around the {@value #ICON} px and one lower. */
+    /** The item at {@value #ICON} px, like the other pictures: at its own 16 it filled the key to its edges. */
     static Art item(ItemStack stack) {
-        return (g, x, y, color) -> g.renderItem(stack, x - 2, y - 1);
+        return (g, x, y, color) -> {
+            g.pose().pushPose();
+            g.pose().translate(x, y, 0);
+            g.pose().scale(ICON / 16F, ICON / 16F, ICON / 16F);
+            g.renderItem(stack, 0, 0);
+            g.pose().popPose();
+        };
     }
 
-    /** A 16 px picture of the block atlas, moved up by that much: a torch stands on the bottom of its texture. */
+    /** A picture of the block atlas, moved up by that much: a torch stands on the bottom of its texture. */
     static Art sprite(String name, int up) {
-        return (g, x, y, color) -> g.blit(x - 2, y - 1 - up, 0, 16, 16, Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
+        return (g, x, y, color) -> g.blit(x, y - up * ICON / 16, 0, ICON, ICON, Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
                 .apply(ResourceLocation.withDefaultNamespace(name)));
     }
 

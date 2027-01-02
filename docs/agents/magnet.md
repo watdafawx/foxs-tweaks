@@ -135,12 +135,13 @@ one closes the other (`toggleSide`, `opening`). The window moves over as far as 
   the button of the right panel. A refusal ("Already in there") stands over the title for three seconds. The arrows for more than nine filters
   (old settings only) are here too; the wheel over them or the row does the same, except over a slot with one entry (see Numbers).
 - **Switches are pictures** (`MagnetWindow#icon`), lit while on, each with a name and an explanation (`<key>` and `<key>.tip`): real items through
-  `item(stack)` at 16 px, never scaled, or `mono`, white 12 px signs in `textures/gui/magnet_blocker` drawn in the label's colour (new ones
+  `item(stack)` or `mono`, white 12 px signs in `textures/gui/magnet_blocker` drawn in the label's colour (new ones
   in `tools/filter-icons/make.py`). Choices with words are `TextButton`s; Others and No room go to the next choice on a click.
 - **Row of nine** (`renderRow`): picture, badge for the action below. A slot opens when the button comes up over it, as dragging reorders; the same slot
   again closes it; right click pauses. The nine slots stand apart from the inventory by the two buttons, which is what keeps them from looking
   like more inventory slots. Inventory: Shift-click adds to the open filter or makes a new one, a drag goes into the slot or grid it ends on, a plain
-  click only does something with a filter open.
+  click picks the item up for real, to be clicked onto a slot or the grid (it stays carried) or moved. There is no menu of
+  our own: `FilterPanel#send` sends the player inventory's clicks (pick up, drop key, hotbar and off hand swap). The typed line completes tags and mods (`FilterSuggest`).
 - **Filter panel:** Pause and Clear, the action, a grid six wide and as tall as the window allows (magnet 7 rows, Magnetar 9, which is all 54; more
   scroll by the thin bar in the margin, or the wheel over it or an empty cell), the line for `#tag`, `@mod`, an id or `*`. Two footprints beside Pause: "only what I walk over", from old settings. Nothing moves when the action
   changes. A new filter without entries lives only while its panel is open (`tidy`); the server drops empty ones too.

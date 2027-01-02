@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
+import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
 
 import org.jetbrains.annotations.Nullable;
@@ -27,12 +28,20 @@ import io.github.watdafawx.foxui.KitIconButton;
 import io.github.watdafawx.foxui.KitPopover;
 import io.github.watdafawx.foxui.KitScrollbar;
 import io.github.watdafawx.foxui.KitSprites;
+import net.neoforged.fml.ModList;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.InventoryMenu;
+import dev.watdafawx.foxstweaks.FoxsTweaksItems;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -50,7 +59,8 @@ import dev.watdafawx.foxstweaks.client.search.SearchAssist;
  * The filters of the magnet and the Magnetar, over two places. In the window: one row of filter slots with a badge for what
  * each does, the buttons for everything else (Others) and for a full inventory (No room), and the player's inventory. In a
  * panel to its left, the open filter: what it does, a grid of its entries (items, tags and mods, mixed) and a line for typing
- * one. Nothing in the inventory moves: a click, a Shift-click or a drag only puts the item's name on a filter. A click on an
+ * one. The inventory works as anywhere, by the game's own clicks; Shift-click, or putting what is carried on a filter, only
+ * puts the item's name there. A click on an
  * entry opens a menu that sets its number and its conditions, turns it into a tag or a mod of that item or removes it. The wheel over
  * an entry sets its number too.
  *
@@ -66,7 +76,7 @@ public final class FilterPanel {
     private static final int VERBS = 20, GRID = 39;
     /** Below the row of slots. */
     private static final int BADGE = 19, CHOICES = 32, HOTBAR = 56;
-    private static final int MENU = 126, MENU_TAGS = 5, LINE = 17;
+    private static final int MENU = 126, MENU_TAGS = 5, LINE = 17, TAG_H = 13;
     /** Entries one filter takes from the screen; an older one may hold more. */
     private static final int MOST = 54;
     private static final int[] DURABILITY = {0, Rule.UNUSED, 10, 25, 50};
@@ -108,7 +118,7 @@ public final class FilterPanel {
     private final Runnable rebuild;
     private final Host host;
     /** The window's content and the panel's. */
-    private int x, y, px;
+    private int x, y, px, height;
     /** Rows of entries in sight, as many as the panel has room for, and the line for typing one below them. */
     private int rows, typedAt;
     /** The slots on show, and the filter that is or was open. */
@@ -127,6 +137,14 @@ public final class FilterPanel {
     private long noticeUntil;
     /** The filter or the inventory slot the mouse button went down on, and where; the scrollbar. */
     private int dragged = -1, taken = -1;
+    /** The list of completions under the typed line, for what it was made, the lit one and the first in sight. */
+    private List<FilterSuggest.Entry> found = List.of();
+    private @Nullable String foundFor;
+    /** The line the list was put away for with Escape. */
+    private @Nullable String dismissed;
+    private int lit, first;
+    /** The item the mouse is on, whose own tooltip is shown. */
+    private ItemStack pointed = ItemStack.EMPTY;
     private boolean sliding;
     private double fromX, fromY;
     private double mouseX, mouseY;
@@ -195,9 +213,26 @@ public final class FilterPanel {
         tidy();
     }
 
+    /** Nothing stays on the mouse once the window is gone: the server puts it back among the rest. */
+    private void putBack() {
+        var minecraft = Minecraft.getInstance();
+        if (minecraft.player == null || carriedStack().isEmpty() || minecraft.getConnection() == null)
+            return;
+
+        minecraft.getConnection().send(new ServerboundContainerClosePacket(minecraft.player.inventoryMenu.containerId));
+        minecraft.player.inventoryMenu.setCarried(ItemStack.EMPTY);
+    }
+
+    /** Whether that point is on the window or one of its panels. */
+    private boolean onWindows(double mx, double my) {
+        return in(mx, my, x - 7, y, WIDTH + 14, height) || open && in(mx, my, px - 7, y, PANEL_W, height)
+                || mx >= x + WIDTH + 7 && mx < x + WIDTH + 7 + 120 && my >= y && my < y + height;
+    }
+
     /** The window goes away, maybe only while JEI shows a recipe: the panel is still there afterwards. */
     void leave() {
         commit();
+        putBack();
         if (empty(filter()))
             open = false;
         tidy();
@@ -377,6 +412,7 @@ public final class FilterPanel {
     void place(int left, int top, int height) {
         x = left;
         y = top;
+        this.height = height;
         typedAt = height - 25;
         rows = (typedAt - GRID) / 18;
         px = left - 7 - GAP - PANEL_W + 7;
@@ -536,17 +572,17 @@ public final class FilterPanel {
         return action == Action.VOID ? own("keep") : action == Action.AE2 && !host.magnetar() ? "keep.ae2" : own("stop");
     }
 
-    /** The first row of an entry's menu. */
-    private void addNumber(KitPopover pop, int index, Rule rule, int w) {
+    /** The row of an entry's menu with its number. */
+    private void addNumber(KitPopover pop, List<KitPopover.Content> parts, int index, Rule rule, int w, int ry) {
         Action action = filter().action();
         int of = picked;
         Component label = text(meaning(action).startsWith("keep") ? "keep" : "stop");
-        pop.content((g, t, font, cx, cy, cw, ch, mx, my) -> words(g, font, label, cx + 1, cx + w - 66, cy + 4, t.text));
+        parts.add((g, t, font, cx, cy, cw, ch, mx, my) -> words(g, font, label, cx + 1, cx + w - 66, cy + ry + 4, t.text));
         number = pop.add(new Stepper(theme, 0, 0, 64, 0, Rule.MAX_AMOUNT, () -> index < rules().size() ? rules().get(index).amount() : 0, value -> {
             // A number left half typed is taken late: by then this entry may be gone.
             if (picked == of && index < rules().size() && rules().get(index).same(rule))
                 narrow(index, r -> r.counted(value));
-        }).counting().compact(16), w - 64, 0);
+        }).counting().compact(16), w - 64, ry);
         number.setTooltip(Tooltip.create(text(meaning(action) + ".tip").append("\n").append(text("number.tip").withStyle(ChatFormatting.GRAY))));
     }
 
@@ -562,7 +598,7 @@ public final class FilterPanel {
     }
 
     /** An empty popover, in place of the one that is open. */
-    private KitPopover popover(int of, Component title, int w, int h) {
+    private KitPopover popover(int of, @Nullable Component title, int w, int h) {
         shut();
         popoverOf = of;
         popover = new KitPopover(theme, w, h).title(title).attach(FoxKit.POPOVERS, screen);
@@ -596,71 +632,154 @@ public final class FilterPanel {
             mods.addFirst(rule.value());
 
         Component title = rule.item().isEmpty() ? title(rule) : item(rule.item()).getHoverName();
+        Component from = Component.literal(mods.isEmpty() ? "" : modName(mods.getFirst()));
         int shown = Math.min(MENU_TAGS, tags.size()), bar = tags.size() > shown ? KitScrollbar.SMALL_W + 1 : 0;
-        List<Component> lines = new ArrayList<>(List.of(title));
-        tags.forEach(t -> lines.add(text("all_of", "#" + t).append(bar > 0 ? "  " : "")));
-        mods.forEach(m -> lines.add(text("all_of", "@" + m)));
+        List<Component> lines = new ArrayList<>(List.of(Component.literal("      ").append(title), Component.literal("      ").append(from)));
+        tags.forEach(t -> lines.add(Component.literal("#" + t + (bar > 0 ? "  " : ""))));
         int w = menuWidth(index, lines);
-        var pop = popover(index, title, w, 0);
-        int z = 0;
+        var pop = popover(index, null, w, 0);
+        // What is drawn behind the buttons; a popover takes one renderer, so the parts are gathered.
+        List<KitPopover.Content> parts = new ArrayList<>();
 
-        if (filter().action() != Action.LEAVE) {
-            addNumber(pop, index, rule, w);
-            z += LINE + 3;
-        }
-        if (!rule.item().isEmpty()) {
-            pop.add(choice(w, text("by.item"), text("by.item.tip"), rule.by() == Rule.By.ITEM, () -> turn(index, Rule.By.ITEM, "")), 0, z);
-            z += LINE;
-        }
-        if (rule.by() == Rule.By.ANY) {
-            pop.add(choice(w, text("any_item"), text("by.any.tip"), true, () -> {
-            }), 0, z);
-            z += LINE;
-        }
-
-        int[] first = {Math.clamp(tags.indexOf(rule.value()) - shown + 1, 0, tags.size() - shown)};
-        List<TextButton> rows = new ArrayList<>();
-        KitScrollbar slider = bar == 0 ? null : new KitScrollbar(theme, 0, 0, shown * LINE - 1, true, v -> {
-            first[0] = v;
-            rows.forEach(TextButton::refresh);
+        // Whose entry this is: its picture, its name and the mod it is from.
+        parts.add((g, t, font, cx, cy, cw, ch, mx, my) -> {
+            KitSprites.drawSlot(g, t, cx, cy + 1);
+            g.renderItem(rule.item().isEmpty() ? icon(rule) : item(rule.item()), cx + 1, cy + 2);
+            GuiKitTheme.drawClippedText(g, font, title, cx + 23, cx + w, cy + (from.getString().isEmpty() ? 6 : 1), t.text, false);
+            GuiKitTheme.drawClippedText(g, font, from, cx + 23, cx + w, cy + 12, t.accentBlue, false);
+            t.drawDivider(g, cx, cy + 22, w);
         });
-        for (int i = 0; i < shown; i++) {
-            int at = i;
-            Supplier<String> tag = () -> tags.get(first[0] + at);
-            rows.add(pop.add(new TextButton(theme, 0, 0, w - bar, () -> text("all_of", "#" + tag.get()), () -> {
+        int z = 26;
+
+        // This item and its mod, side by side.
+        List<TextButton> scopes = new ArrayList<>();
+        int across = (rule.item().isEmpty() && rule.by() != Rule.By.ANY ? 0 : 1) + mods.size(), each = (w - (across - 1) * 2) / Math.max(1, across);
+        if (!rule.item().isEmpty())
+            scopes.add(choice(each, text("by.item"), text("by.item.tip"), rule.by() == Rule.By.ITEM, () -> turn(index, Rule.By.ITEM, "")));
+        if (rule.by() == Rule.By.ANY)
+            scopes.add(choice(each, text("any_item"), text("by.any.tip"), true, () -> {
+            }));
+        for (String mod : mods)
+            scopes.add(new TextButton(theme, 0, 0, each, text("all_of", "@" + mod), () -> {
                 shut();
-                turn(index, Rule.By.TAG, tag.get());
+                turn(index, Rule.By.MOD, mod);
             }) {
                 @Override
-                public boolean mouseScrolled(double mx, double my, double sx, double sy) {
-                    return slider != null && slider.scroll(sy);
+                protected void renderLabel(GuiGraphics g, int color, int yOff) {
+                    // The whole sentence is the button's name; what is written on it is the mod.
+                    GuiKitTheme.drawClippedText(g, Minecraft.getInstance().font, Component.literal("@" + mod), getX() + 3, getX() + width - 3,
+                            getY() + (height - 7) / 2 + yOff, color, false);
                 }
-            }.left().mayCut().litWhile(() -> rule.by() == Rule.By.TAG && rule.value().equals(tag.get()))
-                    .tip(() -> Component.literal("#" + tag.get()).append("\n").append(text("by.tag.tip").withStyle(ChatFormatting.GRAY))), 0, z));
-            z += LINE;
-        }
-        if (slider != null) {
-            slider.setRange(0, tags.size() - shown, 1);
-            slider.setValue(first[0]);
-            pop.add(slider, w - KitScrollbar.SMALL_W, z - shown * LINE);
+            }.mayCut().litWhile(() -> rule.by() == Rule.By.MOD && rule.value().equals(mod))
+                    .tip(() -> Component.literal("@" + mod).append("\n").append(text("by.mod.tip").withStyle(ChatFormatting.GRAY))));
+        for (int i = 0; i < scopes.size(); i++)
+            pop.add(scopes.get(i), i * (each + 2), z);
+        if (!scopes.isEmpty())
+            z += LINE + 2;
+
+        if (shown > 0) {
+            int head = z, well = z + 10, tall = shown * TAG_H + 2;
+            Component count = Component.literal(String.valueOf(tags.size()));
+            parts.add((g, t, font, cx, cy, cw, ch, mx, my) -> {
+                g.drawString(font, text("tags"), cx + 1, cy + head, t.muted, false);
+                g.drawString(font, count, cx + w - font.width(count) - 1, cy + head, t.muted, false);
+                g.fill(cx, cy + well, cx + w, cy + well + tall, t.dark ? 0xFF1E1F2A : 0xFFD2D4DE);
+            });
+
+            int[] first = {Math.clamp(tags.indexOf(rule.value()) - shown + 1, 0, tags.size() - shown)};
+            List<TagRow> rows = new ArrayList<>();
+            KitScrollbar slider = bar == 0 ? null : new KitScrollbar(theme, 0, 0, shown * TAG_H, true, v -> {
+                first[0] = v;
+                rows.forEach(TextButton::refresh);
+            });
+            for (int i = 0; i < shown; i++) {
+                int at = i;
+                Supplier<String> tag = () -> tags.get(first[0] + at);
+                rows.add(pop.add(new TagRow(w - bar - 2, tag, () -> {
+                    shut();
+                    turn(index, Rule.By.TAG, tag.get());
+                }, slider, () -> rule.by() == Rule.By.TAG && rule.value().equals(tag.get())), 1, well + 1 + i * TAG_H));
+            }
+            if (slider != null) {
+                slider.setRange(0, tags.size() - shown, 1);
+                slider.setValue(first[0]);
+                pop.add(slider, w - KitScrollbar.SMALL_W, well + 1);
+            }
+            z = well + tall + 3;
         }
 
-        for (String mod : mods) {
-            pop.add(choice(w, text("all_of", "@" + mod), Component.literal("@" + mod).append("\n").append(text("by.mod.tip").withStyle(ChatFormatting.GRAY)),
-                    rule.by() == Rule.By.MOD && rule.value().equals(mod), () -> turn(index, Rule.By.MOD, mod)), 0, z);
-            z += LINE;
+        int rule2 = z;
+        parts.add((g, t, font, cx, cy, cw, ch, mx, my) -> t.drawDivider(g, cx, cy + rule2, w));
+        z += 4;
+        if (filter().action() != Action.LEAVE) {
+            addNumber(pop, parts, index, rule, w, z);
+            z += LINE + 2;
         }
 
-        z += 3;
-        pop.add(button(0, 0, w, text("conditions"), () -> openConditions(index)).left().more().litWhile(rule::narrowed).tip(() -> {
+        int remove = Minecraft.getInstance().font.width(text("remove")) + 14;
+        pop.add(button(0, 0, w - remove - 2, text("conditions"), () -> openConditions(index)).left().more().litWhile(rule::narrowed).tip(() -> {
             List<Component> set = new ArrayList<>();
             conditions(rule, set);
             var tip = text("conditions.tip");
             set.forEach(c -> tip.append("\n").append(Component.empty().append(c).withStyle(ChatFormatting.AQUA)));
             return tip;
         }), 0, z);
-        pop.add(choice(w, text("remove"), text("remove.tip"), false, () -> take(index)), 0, z + LINE);
+        pop.add(new TextButton(theme, 0, 0, remove, text("remove"), () -> {
+            shut();
+            take(index);
+        }) {
+            @Override
+            protected void renderLabel(GuiGraphics g, int color, int yOff) {
+                var t = theme.get();
+                super.renderLabel(g, GuiKitTheme.ensureContrast(t.error, isHovered() ? t.btnHoverBg : t.btnBg, 4.5), yOff);
+            }
+        }.tip(() -> text("remove.tip")), w - remove, z);
+        pop.content((g, t, font, cx, cy, cw, ch, mx, my) -> parts.forEach(part -> part.render(g, t, font, cx, cy, cw, ch, mx, my)));
         openAt(index, pop);
+    }
+
+    private static String modName(String mod) {
+        return ModList.get().getModContainerById(mod).map(c -> c.getModInfo().getDisplayName()).orElse(mod);
+    }
+
+    /** One tag in the menu's list: the namespace stands back, so that the tags themselves can be run down by eye. */
+    private class TagRow extends TextButton {
+        private final Supplier<String> tag;
+        private final @Nullable KitScrollbar slider;
+        private final BooleanSupplier chosen;
+
+        TagRow(int w, Supplier<String> tag, Runnable press, @Nullable KitScrollbar slider, BooleanSupplier chosen) {
+            super(FilterPanel.this.theme, 0, 0, w, () -> text("all_of", "#" + tag.get()), press);
+            this.tag = tag;
+            this.slider = slider;
+            this.chosen = chosen;
+            tall(TAG_H);
+            mayCut();
+            tip(() -> Component.literal("#" + tag.get()).append("\n").append(text("by.tag.tip").withStyle(ChatFormatting.GRAY)));
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            GuiKitTheme t = theme.get();
+            setMessage(text("all_of", "#" + tag.get()));
+            boolean on = chosen.getAsBoolean();
+
+            if (on || isHoveredOrFocused())
+                g.fill(getX(), getY(), getX() + width, getY() + height, on ? t.dark ? 0xFF3B5468 : 0xFF9CC0DE : t.dark ? 0xFF2C2E3C : 0xFFC2C5D1);
+            if (on)
+                g.fill(getX(), getY(), getX() + 2, getY() + height, t.accentBlue);
+
+            String id = tag.get();
+            int colon = id.indexOf(':') + 1;
+            var line = Component.literal("#" + id.substring(0, colon)).withStyle(s -> s.withColor(t.muted & 0xFFFFFF))
+                    .append(Component.literal(id.substring(colon)).withStyle(s -> s.withColor(t.text & 0xFFFFFF)));
+            GuiKitTheme.drawClippedText(g, Minecraft.getInstance().font, line, getX() + 5, getX() + width - 2, getY() + 3, t.text, false);
+        }
+
+        @Override
+        public boolean mouseScrolled(double mx, double my, double sx, double sy) {
+            return slider != null && slider.scroll(sy);
+        }
     }
 
     private TextButton choice(int w, Component label, Component tip, boolean lit, Runnable press) {
@@ -872,21 +991,32 @@ public final class FilterPanel {
         this.mouseY = mouseY;
 
         List<Component> lines = new ArrayList<>();
+        pointed = ItemStack.EMPTY;
         renderRow(g, font, lines, pointing);
         renderInventory(g, font, lines);
         if (filter() != null)
             renderPanel(g, font, filter(), lines);
 
-        if ((dragged >= 0 || taken >= 0) && Math.hypot(mouseX - fromX, mouseY - fromY) > 4 && mouseX >= 0) {
+        boolean over = onList(mouseX, mouseY);
+        renderList(g, font);
+
+        boolean dragging = (dragged >= 0 || taken >= 0) && Math.hypot(mouseX - fromX, mouseY - fromY) > 4;
+        ItemStack carried = carriedStack();
+        if ((dragging && dragged >= 0 || !carried.isEmpty()) && mouseX >= 0) {
             g.pose().pushPose();
             g.pose().translate(0, 0, 300);
             if (dragged >= 0 && dragged < list().size() && !empty(list().get(dragged)))
                 picture(g, font, list().get(dragged), mouseX - 8, mouseY - 8);
-            else if (taken >= 0)
-                g.renderItem(Minecraft.getInstance().player.getInventory().getItem(taken), mouseX - 8, mouseY - 8);
+            else {
+                g.renderItem(carried, mouseX - 8, mouseY - 8);
+                g.renderItemDecorations(font, carried, mouseX - 8, mouseY - 8);
+            }
             g.pose().popPose();
-        } else if (!lines.isEmpty()) {
-            g.renderComponentTooltip(font, lines, mouseX, mouseY);
+        } else if (!over && !lines.isEmpty()) {
+            if (pointed.isEmpty())
+                g.renderComponentTooltip(font, lines, mouseX, mouseY);
+            else
+                g.renderTooltip(font, lines, pointed.getTooltipImage(), pointed, mouseX, mouseY);
         }
     }
 
@@ -946,6 +1076,8 @@ public final class FilterPanel {
         }
 
         if (over >= 0 && over < all.size() && !empty(all.get(over))) {
+            // A title of its own: tooltip mods set the first line apart, which split the entries.
+            lines.add(text("slot", over + 1));
             describe(over, all.get(over), lines);
         } else if (over >= 0) {
             lines.add(text("empty"));
@@ -979,9 +1111,9 @@ public final class FilterPanel {
         if (stack.isEmpty())
             return;
 
-        lines.add(stack.getHoverName());
+        itemTip(stack, lines);
         if (host.editable())
-            lines.add(text(f == null ? "inventory" : entryOf(f, stack) >= 0 ? "inventory.out" : "inventory.in").withStyle(ChatFormatting.GRAY));
+            lines.add(text(f == null ? "inventory" : entryOf(f, stack) >= 0 ? "inventory.listed" : "inventory.in").withStyle(ChatFormatting.GRAY));
     }
 
     private void renderPanel(GuiGraphics g, Font font, MagnetFilter f, List<Component> lines) {
@@ -1026,7 +1158,11 @@ public final class FilterPanel {
             AbstractContainerScreen.renderSlotHighlight(g, cellX(over) + 1, cellY(over) + 1, 0);
             // Again, over the highlight: this is the number the wheel is turning.
             count(g, font, f, f.rules().get(over), cellX(over) + 1, cellY(over) + 1);
-            lines.add(title(f.rules().get(over)));
+            Rule hovered = f.rules().get(over);
+            if (hovered.by() == Rule.By.ITEM)
+                itemTip(item(hovered.item()), lines);
+            else
+                lines.add(title(hovered));
             conditions(f.rules().get(over), lines);
             if (f.action() != Action.LEAVE) {
                 Rule rule = f.rules().get(over);
@@ -1043,6 +1179,89 @@ public final class FilterPanel {
         } else if (inGrid(mouseX, mouseY) && f.rules().isEmpty()) {
             lines.add(text("hint.empty").withStyle(ChatFormatting.GRAY));
         }
+    }
+
+    /** The item's tooltip as it is anywhere else, with its mod and whatever other mods add. */
+    private void itemTip(ItemStack stack, List<Component> lines) {
+        pointed = stack;
+        lines.addAll(Screen.getTooltipFromItem(Minecraft.getInstance(), stack));
+    }
+
+    // ---- completions ----
+
+    private static final int SUGGESTIONS = 6, SUGGESTION_H = 11;
+
+    /** Brings the list up to date with the line; false while there is none to show. */
+    private boolean listShown() {
+        if (typed == null || screen.getFocused() != typed || FoxKit.POPOVERS.open(screen) != null || line.equals(dismissed))
+            return false;
+
+        if (!line.equals(foundFor)) {
+            foundFor = line;
+            found = FilterSuggest.find(line);
+            lit = first = 0;
+        }
+
+        return !found.isEmpty();
+    }
+
+    /** x, y, width, height: above the line, as wide as what is in it, over the window if need be. */
+    private int[] listBox() {
+        Font font = Minecraft.getInstance().font;
+        int widest = found.stream().skip(first).limit(SUGGESTIONS)
+                .mapToInt(e -> font.width(e.value()) + (e.name().isEmpty() ? 0 : font.width(e.name()) + 10)).max().orElse(0);
+        int w = Math.clamp(widest + 8, INNER + 2, Math.max(INNER + 2, screen.width - px - 4));
+        int h = Math.min(SUGGESTIONS, found.size()) * SUGGESTION_H + 2;
+        return new int[] {px - 1, y + typedAt - h - 1, w, h};
+    }
+
+    private boolean onList(double mx, double my) {
+        if (!listShown())
+            return false;
+
+        int[] b = listBox();
+        return in(mx, my, b[0], b[1], b[2], b[3]);
+    }
+
+    private int listRow(double my) {
+        return Math.min(first + (int) (my - listBox()[1] - 1) / SUGGESTION_H, found.size() - 1);
+    }
+
+    private void renderList(GuiGraphics g, Font font) {
+        if (!listShown())
+            return;
+
+        GuiKitTheme t = theme.get();
+        int[] b = listBox();
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 400);
+        g.fill(b[0] - 1, b[1] - 1, b[0] + b[2] + 1, b[1] + b[3] + 1, t.btnSelectedBg | 0xFF000000);
+        g.fill(b[0], b[1], b[0] + b[2], b[1] + b[3], t.panelBg | 0xFF000000);
+
+        for (int i = first; i < Math.min(found.size(), first + SUGGESTIONS); i++) {
+            var entry = found.get(i);
+            int row = b[1] + 1 + (i - first) * SUGGESTION_H, right = b[0] + b[2] - 3;
+            if (i == lit)
+                g.fill(b[0] + 1, row, b[0] + b[2] - 1, row + SUGGESTION_H, t.dark ? 0xFF3B5468 : 0xFF7FA6C4);
+
+            int name = entry.name().isEmpty() ? 0 : Math.min(font.width(entry.name()), right - b[0] - 13 - font.width(entry.value()));
+            GuiKitTheme.drawClippedText(g, font, Component.literal(entry.value()), b[0] + 3, right - (name > 0 ? name + 8 : 0), row + 2, t.text, false);
+            if (name > 0)
+                GuiKitTheme.drawClippedText(g, font, Component.literal(entry.name()), right - name, right, row + 2, t.muted, false);
+        }
+
+        g.pose().popPose();
+    }
+
+    private void moveLit(int by) {
+        lit = Math.floorMod(lit + by, found.size());
+        first = Math.clamp(first, Math.max(0, lit - SUGGESTIONS + 1), lit);
+    }
+
+    /** Adds that completion; what cannot be added stays written. */
+    private void pick(int index) {
+        typed.setValue(found.get(index).value());
+        addTyped();
     }
 
     private int thumb() {
@@ -1163,27 +1382,73 @@ public final class FilterPanel {
         return -1;
     }
 
+    /** What is on the mouse: the game's own carried stack, as in any inventory. */
+    private static ItemStack carriedStack() {
+        return Minecraft.getInstance().player.inventoryMenu.getCarried();
+    }
+
     /**
-     * An item of the inventory was clicked. With a filter open it goes in, or out again; with Shift it only ever goes in: into
-     * the open filter, else into the first empty slot.
+     * A click on the player's own inventory as its screen would send it, -1 for beside every window. There is no menu of our
+     * own: with none open the player's is the one the server listens to.
      */
+    private void send(int slot, int button, ClickType type) {
+        var minecraft = Minecraft.getInstance();
+        var player = minecraft.player;
+        if (player.containerMenu != player.inventoryMenu)
+            return;
+
+        // The magnet whose settings these are stays where it is.
+        if (!host.magnetar() && slot >= 0 && (player.getInventory().getItem(slot).is(FoxsTweaksItems.ITEM_MAGNET.get())
+                || type == ClickType.SWAP && player.getInventory().getItem(button).is(FoxsTweaksItems.ITEM_MAGNET.get())))
+            return;
+
+        int at = slot < 0 ? AbstractContainerMenu.SLOT_CLICKED_OUTSIDE : slot < 9 ? InventoryMenu.USE_ROW_SLOT_START + slot : slot;
+        minecraft.gameMode.handleInventoryMouseClick(player.inventoryMenu.containerId, at, button, type, player);
+    }
+
+    /** An item of the inventory was clicked. A click picks it up; with Shift it goes into the open filter, else into the first empty slot. */
     public void clickInventory(int slot, boolean shift) {
+        if (!shift) {
+            send(slot, 0, ClickType.PICKUP);
+            return;
+        }
+
         ItemStack stack = Minecraft.getInstance().player.getInventory().getItem(slot);
         if (stack.isEmpty() || !host.editable())
             return;
 
         commit();
-        int there = entryOf(filter(), stack);
-        if (filter() != null && there >= 0 && !shift)
-            take(there);
-        else if (filter() != null)
+        if (filter() != null)
             addItem(picked, stack);
-        else if (!shift)
-            say(text("hint.row"));
         else if (list().size() == pages() * FilterList.SLOTS)
             say(text("refused.slots"));
         else if (addItem(list().size(), stack))
             page = (list().size() - 1) / FilterList.SLOTS;
+    }
+
+    /** What comes before the widgets: the list of completions lies over them, and what is carried may go down anywhere. */
+    boolean clickedFirst(double mx, double my, int button) {
+        if (button < 2 && onList(mx, my)) {
+            pick(listRow(my));
+            return true;
+        }
+
+        ItemStack carried = carriedStack();
+        if (carried.isEmpty() || button > 1)
+            return false;
+
+        if (filterAt(mx, my) >= 0 || inGrid(mx, my)) {
+            dropAt(carried, mx, my);
+            return true;
+        }
+
+        // Beside every window it is thrown out, as anywhere.
+        if (!onWindows(mx, my)) {
+            send(-1, button, ClickType.PICKUP);
+            return true;
+        }
+
+        return false;
     }
 
     private boolean addItem(int index, ItemStack stack) {
@@ -1227,7 +1492,15 @@ public final class FilterPanel {
         if (slot < 0)
             return inGrid(mx, my);
 
-        if (button == 0 && !Minecraft.getInstance().player.getInventory().getItem(slot).isEmpty())
+        if (button == 0 && Screen.hasShiftDown() && carriedStack().isEmpty()) {
+            clickInventory(slot, true);
+            return true;
+        }
+
+        boolean empty = carriedStack().isEmpty();
+        send(slot, button, ClickType.PICKUP);
+        // It may be dragged on from here.
+        if (button == 0 && empty && !carriedStack().isEmpty())
             taken = slot;
         return true;
     }
@@ -1252,10 +1525,13 @@ public final class FilterPanel {
         if (slot < 0)
             return slid;
 
-        if (over >= 0 || inGrid(mx, my))
-            dropAt(Minecraft.getInstance().player.getInventory().getItem(slot), mx, my);
-        else if (invSlotAt(mx, my) == slot)
-            clickInventory(slot, Screen.hasShiftDown());
+        int onto = invSlotAt(mx, my);
+        // A drag onto a filter names the item there and brings it back; onto another slot it moves, as anywhere.
+        if (over >= 0 || inGrid(mx, my)) {
+            dropAt(carriedStack(), mx, my);
+            send(slot, 0, ClickType.PICKUP);
+        } else if (onto >= 0 && onto != slot && !carriedStack().isEmpty())
+            send(onto, 0, ClickType.PICKUP);
         return true;
     }
 
@@ -1263,6 +1539,12 @@ public final class FilterPanel {
     boolean scrolled(double mx, double my, int way) {
         if (way == 0)
             return false;
+
+        if (onList(mx, my)) {
+            first = Math.clamp(first - way, 0, Math.max(0, found.size() - SUGGESTIONS));
+            lit = Math.clamp(lit, first, Math.min(found.size(), first + SUGGESTIONS) - 1);
+            return true;
+        }
 
         int slot = filterAt(mx, my), entry = entryAt(mx, my);
         if (slot >= 0 && slot < list().size() && list().get(slot).rules().size() == 1 && count(slot, 0, way)
@@ -1308,9 +1590,33 @@ public final class FilterPanel {
             addItem(index, stack);
     }
 
-    boolean keyPressed(int keyCode) {
+    boolean keyPressed(int keyCode, int scanCode) {
+        if (inventoryKey(keyCode, scanCode))
+            return true;
+
+        boolean list = listShown();
+        if (list && (keyCode == 264 || keyCode == 265)) {
+            moveLit(keyCode == 264 ? 1 : -1);
+            return true;
+        }
+
+        if (list && keyCode == 258) {
+            typed.setValue(found.get(lit).value());
+            return true;
+        }
+
+        if (list && keyCode == 256) {
+            dismissed = line;
+            return true;
+        }
+
         if (typed != null && screen.getFocused() == typed && (keyCode == 257 || keyCode == 335)) {
-            addTyped();
+            // A whole item id means itself.
+            Rule whole = Rule.parse(line);
+            if (list && (whole == null || whole.by() != Rule.By.ITEM))
+                pick(lit);
+            else
+                addTyped();
             return true;
         }
 
@@ -1319,6 +1625,32 @@ public final class FilterPanel {
             back();
             return true;
         }
+
+        return false;
+    }
+
+    /** The drop, hotbar and off hand keys over an inventory slot. Not while something is being typed. */
+    private boolean inventoryKey(int keyCode, int scanCode) {
+        var options = Minecraft.getInstance().options;
+        int slot = invSlotAt(mouseX, mouseY);
+        if (slot < 0 || !carriedStack().isEmpty() || screen.getFocused() instanceof EditBox || screen.getFocused() instanceof Stepper s && s.typing())
+            return false;
+
+        if (options.keyDrop.matches(keyCode, scanCode)) {
+            send(slot, Screen.hasControlDown() ? 1 : 0, ClickType.THROW);
+            return true;
+        }
+
+        if (options.keySwapOffhand.matches(keyCode, scanCode)) {
+            send(slot, Inventory.SLOT_OFFHAND, ClickType.SWAP);
+            return true;
+        }
+
+        for (int i = 0; i < options.keyHotbarSlots.length; i++)
+            if (options.keyHotbarSlots[i].matches(keyCode, scanCode)) {
+                send(slot, i, ClickType.SWAP);
+                return true;
+            }
 
         return false;
     }
@@ -1379,6 +1711,20 @@ public final class FilterPanel {
     public void devType(String line) {
         typed.setValue(line);
         addTyped();
+    }
+
+    /** Focuses the line, as a click in it would. */
+    public void devFocusTyping() {
+        screen.setFocused(typed);
+    }
+
+    /** The completions on show. */
+    public List<String> devFound() {
+        return listShown() ? found.stream().map(FilterSuggest.Entry::value).toList() : List.of();
+    }
+
+    public String devHeld() {
+        return carriedStack().isEmpty() ? "" : BuiltInRegistries.ITEM.getKey(carriedStack().getItem()).toString();
     }
 
     public int devRows() {

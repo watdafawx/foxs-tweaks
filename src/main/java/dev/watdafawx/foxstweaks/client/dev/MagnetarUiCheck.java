@@ -71,7 +71,7 @@ final class MagnetarUiCheck {
         step(15, mc -> {
             check("collector: its screen opens", mc.screen instanceof MagnetarScreen, "screen " + mc.screen);
             filters(mc).devPanel().devOpen(1);
-            filters(mc).devPanel().clickInventory(0, false);
+            filters(mc).devPanel().clickInventory(0, true);
         });
         onServer(12, p -> check("collector: a click in the inventory makes a filter that stores it", collector(p).filters().filters().size() == 2
                 && collector(p).filters().filters().get(1).matches(new ItemStack(Items.DIAMOND_PICKAXE))

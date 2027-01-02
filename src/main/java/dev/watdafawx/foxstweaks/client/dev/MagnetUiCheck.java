@@ -69,9 +69,9 @@ final class MagnetUiCheck {
             check("Shift + key opens the menu", mc.screen instanceof MagnetScreen, "screen " + mc.screen);
             menu(mc).devPanel().devOpen(1);
         });
-        step(5, mc -> menu(mc).devPanel().clickInventory(0, false));
+        step(5, mc -> menu(mc).devPanel().clickInventory(0, true));
         step(10, mc -> shot("key-added"));
-        onServer(2, p -> check("clicking an inventory item puts it in the open filter, to be taken", server(p).filters().size() == 2
+        onServer(2, p -> check("Shift-clicking an inventory item puts it in the open filter, to be taken", server(p).filters().size() == 2
                 && server(p).filters().get(1).equals(of(Action.TAKE, 0, "minecraft:cobblestone")), server(p).toString()));
         viewerDrag("magnet-viewer", p -> server(p).filters().get(1).rules());
         onServer(2, p -> {
@@ -193,8 +193,14 @@ final class MagnetUiCheck {
             check("filters: a click opens a slot, an empty one as the next filter", menu(mc).devPanel().devOpened() == 0, "opened " + menu(mc).devPanel().devOpened());
             shot("filters-new");
             mouse(mc, menu(mc).devPanel().devSlot(1), menu(mc).devPanel().devSlot(1), 0);
+            check("filters: a click picks an item up and adds nothing yet", menu(mc).devPanel().devHeld().equals("minecraft:bone")
+                    && menu(mc).devSettings().filters().filters().getFirst().rules().isEmpty(), menu(mc).devPanel().devHeld());
+            mouse(mc, menu(mc).devPanel().devEntry(0), menu(mc).devPanel().devEntry(0), 0);
+            check("filters: naming it on the grid leaves it on the mouse", menu(mc).devPanel().devHeld().equals("minecraft:bone"), menu(mc).devPanel().devHeld());
+            mouse(mc, menu(mc).devPanel().devSlot(1), menu(mc).devPanel().devSlot(1), 0);
+            check("filters: and a click on its slot puts it back", menu(mc).devPanel().devHeld().isEmpty(), menu(mc).devPanel().devHeld());
         });
-        onServer(5, p -> check("filters: a click puts an item in, and it stays where it was", server(p).equals(row(of(Action.TAKE, 0, "minecraft:bone")))
+        onServer(5, p -> check("filters: put on the grid it goes in, and the item stays where it was", server(p).equals(row(of(Action.TAKE, 0, "minecraft:bone")))
                 && p.getInventory().getItem(1).getCount() == 5 && p.inventoryMenu.getCarried().isEmpty(), server(p).toString()));
         step(2, mc -> {
             mouse(mc, menu(mc).devPanel().devFilter(0), menu(mc).devPanel().devFilter(0), 0);
@@ -247,6 +253,25 @@ final class MagnetUiCheck {
         });
         onServer(5, p -> check("filters: a tag and a mod beside the item", server(p).filters().get(1).equals(
                 of(Action.TAKE, 0, "minecraft:bone", "#minecraft:logs", "@ae2")), server(p).toString()));
+        step(2, mc -> {
+            menu(mc).devPanel().devFocusTyping();
+            menu(mc).devPanel().devTyping("#log");
+        });
+        step(3, mc -> {
+            shot("filters-suggest-tag");
+            var found = menu(mc).devPanel().devFound();
+            check("filters: a typed # lists tags that hold it", found.contains("#minecraft:logs") && found.stream().allMatch(v -> v.startsWith("#")),
+                    found.toString());
+            menu(mc).devPanel().devTyping("@mine");
+        });
+        step(3, mc -> {
+            shot("filters-suggest-mod");
+            check("filters: a typed @ lists mods", menu(mc).devPanel().devFound().contains("@minecraft"), menu(mc).devPanel().devFound().toString());
+            mc.screen.keyPressed(258, 0, 0);
+            check("filters: Tab fills the line, and the list is gone", menu(mc).devPanel().devFound().isEmpty(), menu(mc).devPanel().devFound().toString());
+            menu(mc).devPanel().devTyping("");
+            mc.screen.setFocused(null);
+        });
         entrySteps();
         step(2, mc -> menu(mc).devPanel().devOpen(-1));
         for (int i = 0; i < 2; i++) {
@@ -269,8 +294,10 @@ final class MagnetUiCheck {
         step(2, mc -> {
             int before = menu(mc).devSettings().filters().filters().size();
             menu(mc).devPanel().clickInventory(0, false);
-            check("filters: a plain click without an open filter only says how", menu(mc).devSettings().filters().filters().size() == before
-                    && menu(mc).devPanel().devNotice().equals(say("filter.hint.row")), menu(mc).devPanel().devNotice());
+            check("filters: a plain click without an open filter only picks it up", menu(mc).devSettings().filters().filters().size() == before
+                    && menu(mc).devPanel().devHeld().equals("minecraft:cobblestone"), menu(mc).devPanel().devHeld());
+            menu(mc).devPanel().clickInventory(0, false);
+            check("filters: and a second click puts it back", menu(mc).devPanel().devHeld().isEmpty(), menu(mc).devPanel().devHeld());
             menu(mc).devPanel().clickInventory(0, true);
             check("filters: with Shift it goes into the first empty slot", menu(mc).devSettings().filters().filters().size() == before + 1
                     && menu(mc).devPanel().devOpened() < 0, menu(mc).devSettings().filters().toString());
@@ -280,6 +307,18 @@ final class MagnetUiCheck {
             menu(mc).devPanel().devOpen(before);
             click(mc, "foxstweaks.filter.clear");
         });
+        // The game's own keys over a slot.
+        step(2, mc -> {
+            double[] at = menu(mc).devPanel().devSlot(1);
+            TagBusCheck.mouseTo(mc, at[0], at[1]);
+        });
+        step(5, mc -> mc.screen.keyPressed(mc.options.keyDrop.getKey().getValue(), 0, 0));
+        onServer(5, p -> check("inventory: the drop key throws one of the item under the mouse", p.getInventory().getItem(1).getCount() == 4,
+                p.getInventory().getItem(1).toString()));
+        step(2, mc -> mc.screen.keyPressed(mc.options.keyHotbarSlots[8].getKey().getValue(), 0, 0));
+        onServer(5, p -> check("inventory: a number key swaps it to that place", p.getInventory().getItem(8).is(Items.BONE)
+                && p.getInventory().getItem(1).isEmpty(), p.getInventory().getItem(8).toString()));
+        step(2, mc -> mc.screen.keyPressed(mc.options.keyHotbarSlots[8].getKey().getValue(), 0, 0));
         // A number half typed when the page is left.
         step(2, mc -> {
             menu(mc).devPanel().devOpen(0);
@@ -295,8 +334,8 @@ final class MagnetUiCheck {
         step(2, mc -> {
             check("filters: Clear leads back to the row", menu(mc).devPanel().devOpened() < 0, "still open");
             menu(mc).devPanel().devOpen(1);
-            menu(mc).devPanel().clickInventory(0, false);
-            menu(mc).devPanel().clickInventory(0, false);
+            menu(mc).devPanel().clickInventory(0, true);
+            mouse(mc, menu(mc).devPanel().devEntry(0), menu(mc).devPanel().devEntry(0), 1);
             menu(mc).devPanel().devOpen(-1);
         });
         onServer(5, p -> check("filters: one cleared, and one that was emptied is gone", server(p).filters().size() == 1
@@ -454,6 +493,13 @@ final class MagnetUiCheck {
             clickIn(mc, say("filter.remove"));
         });
         onServer(5, p -> check("entries: Remove takes out that one", entries(p).size() == 2 && entries(p).get(1).equals(Rule.parse("@ae2")), entries(p).toString()));
+        // One with more tags than the menu shows at once.
+        step(2, mc -> menu(mc).devPanel().devType("minecraft:diamond_leggings"));
+        step(5, mc -> mouse(mc, menu(mc).devPanel().devEntry(2), menu(mc).devPanel().devEntry(2), 0));
+        step(5, mc -> {
+            popoverFits("entry-menu-tags");
+            clickIn(mc, say("filter.remove"));
+        });
     }
 
     private static List<MagnetZones.Zone> near(ServerPlayer p) {

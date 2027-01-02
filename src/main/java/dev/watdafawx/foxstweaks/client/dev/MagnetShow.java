@@ -269,8 +269,9 @@ final class MagnetShow {
         hold(2800);
         say("Click a slot to open it.");
         press(mc -> panel(mc).devFilter(0), 0, 1300);
-        say("Click items in your inventory to put them in.");
-        press(mc -> panel(mc).devSlot(1), 0, 1300);
+        say("Shift-click items in your inventory to put them in.");
+        step(2, mc -> panel(mc).clickInventory(1, true));
+        hold(1300);
         say("Take: it comes to you.");
         press("filter.do.take", 1300);
         say("AE2: it goes to your ME network.");
@@ -296,7 +297,8 @@ final class MagnetShow {
         open(-1);
         say("One filter can mix items, tags and whole mods. Open the next slot...");
         press(mc -> panel(mc).devFilter(1), 0, 900);
-        press(mc -> panel(mc).devSlot(4), 0, 1100);
+        step(2, mc -> panel(mc).clickInventory(4, true));
+        hold(1100);
         say("...and click an entry for more choices.");
         press(mc -> panel(mc).devEntry(0), 0, 2200);
         say("All ingots, instead of only iron.");
