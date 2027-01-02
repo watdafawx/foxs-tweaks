@@ -3,6 +3,7 @@ package dev.watdafawx.foxstweaks.wires;
 import java.util.List;
 import java.util.Optional;
 
+import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
@@ -21,9 +22,10 @@ import net.minecraft.core.Direction;
  * @param craft    "Stock in target": keep this many of each thing in the target box as a whole and no more, and have AE2 craft what its
  *                 storage lacks; 0: off. Entries of the filters can have their own, as of {@code keep}
  * @param boost    a soul wire: as how many Soul Surges it works on each block, 1 to {@link #MAX_BOOST}
+ * @param slots    which slots it uses at each end; only of an item wire
  */
 public record Wire(int id, int from, int to, Kind kind, WireFilter filters, boolean deny, long keep, int priority, Split split, boolean enabled,
-        Optional<Direction> fromSide, Optional<Direction> toSide, Optional<Upgrade> upgrade, long craft, int boost, WirePace pace) {
+        Optional<Direction> fromSide, Optional<Direction> toSide, Optional<Upgrade> upgrade, long craft, int boost, WirePace pace, SlotRules slots) {
     /** A block has six sides for surges. */
     public static final int MAX_BOOST = 6;
     /** The most AE2 is asked for at once. It is in CPUs and storage of the player: a slip of the finger must not fill those. */
@@ -45,13 +47,22 @@ public record Wire(int id, int from, int to, Kind kind, WireFilter filters, bool
             Upgrade.CODEC.optionalFieldOf("upgrade").forGetter(Wire::upgrade),
             Codec.LONG.optionalFieldOf("craft", 0L).forGetter(Wire::craft),
             Codec.INT.optionalFieldOf("boost", 1).forGetter(Wire::boost),
-            WirePace.CODEC.forGetter(Wire::pace))
-            .apply(i, Wire::new));
+            // A group takes no more than sixteen.
+            Codec.mapPair(WirePace.CODEC, SlotRules.CODEC).forGetter(w -> Pair.of(w.pace, w.slots)))
+            .apply(i, (id, from, to, kind, filters, deny, keep, priority, split, enabled, fromSide, toSide, upgrade, craft, boost, more) -> new Wire(id, from, to, kind,
+                    filters, deny, keep, priority, split, enabled, fromSide, toSide, upgrade, craft, boost, more.getFirst(), more.getSecond())));
 
     public Wire {
         keep = Math.clamp(keep, 0, WireAmounts.MOST);
         craft = kind.filterable() ? Math.clamp(craft, 0, WireAmounts.MOST) : 0;
         boost = Math.clamp(boost, 1, MAX_BOOST);
+        slots = kind == Kind.ITEM ? slots : SlotRules.NONE;
+    }
+
+    /** Any slot will do. */
+    public Wire(int id, int from, int to, Kind kind, WireFilter filters, boolean deny, long keep, int priority, Split split, boolean enabled,
+            Optional<Direction> fromSide, Optional<Direction> toSide, Optional<Upgrade> upgrade, long craft, int boost, WirePace pace) {
+        this(id, from, to, kind, filters, deny, keep, priority, split, enabled, fromSide, toSide, upgrade, craft, boost, pace, SlotRules.NONE);
     }
 
     /** Without a say about the upgrade: the wire it replaces keeps its own. Stocks nothing, and as fast as it goes. */
@@ -73,13 +84,13 @@ public record Wire(int id, int from, int to, Kind kind, WireFilter filters, bool
         return withEnabled(false);
     }
 
-    /** Another kind starts anew: filters, amounts and pace mean nothing for it. Ends, sides, priority and how it is shared stay. */
+    /** Another kind starts anew: filters, slots, amounts and pace mean nothing for it. Ends, sides, priority and how it is shared stay. */
     public Wire withKind(Kind next) {
         return new Wire(id, from, to, next, WireFilter.NONE, false, 0, priority, split, enabled, fromSide, toSide, upgrade, 0, 1, WirePace.FULL);
     }
 
     public Wire withEnds(int newId, int newFrom, int newTo) {
-        return new Wire(newId, newFrom, newTo, kind, filters, deny, keep, priority, split, enabled, fromSide, toSide, upgrade, craft, boost, pace);
+        return new Wire(newId, newFrom, newTo, kind, filters, deny, keep, priority, split, enabled, fromSide, toSide, upgrade, craft, boost, pace, slots);
     }
 
     /**
@@ -88,7 +99,7 @@ public record Wire(int id, int from, int to, Kind kind, WireFilter filters, bool
      */
     public Wire reversed() {
         var amounts = new WireAmounts(keep, craft).reversed(canStock());
-        return new Wire(id, to, from, kind, filters.reversed(canStock()), deny, amounts.keep(), priority, split, enabled, toSide, fromSide, upgrade, amounts.stock(), boost, pace);
+        return new Wire(id, to, from, kind, filters.reversed(canStock()), deny, amounts.keep(), priority, split, enabled, toSide, fromSide, upgrade, amounts.stock(), boost, pace, slots.reversed());
     }
 
     /** Whether turning it round changes an amount, which the player is told. */
@@ -104,52 +115,57 @@ public record Wire(int id, int from, int to, Kind kind, WireFilter filters, bool
 
     public Wire withEnabled(boolean on) {
         return new Wire(id, from, to, kind, filters, deny, keep, priority, split, on, fromSide, toSide,
-                upgrade, craft, boost, pace);
+                upgrade, craft, boost, pace, slots);
     }
 
     public Wire withSides(Optional<Direction> source, Optional<Direction> target) {
         return new Wire(id, from, to, kind, filters, deny, keep, priority, split, enabled, source, target,
-                upgrade, craft, boost, pace);
+                upgrade, craft, boost, pace, slots);
     }
 
     public Wire withFilter(WireFilter next, boolean denies) {
         return new Wire(id, from, to, kind, next, denies, keep, priority, split, enabled, fromSide, toSide,
-                upgrade, craft, boost, pace);
+                upgrade, craft, boost, pace, slots);
     }
 
     public Wire withKeep(long amount) {
         return new Wire(id, from, to, kind, filters, deny, amount, priority, split, enabled, fromSide, toSide,
-                upgrade, craft, boost, pace);
+                upgrade, craft, boost, pace, slots);
     }
 
     public Wire withPriority(int next) {
         return new Wire(id, from, to, kind, filters, deny, keep, next, split, enabled, fromSide, toSide,
-                upgrade, craft, boost, pace);
+                upgrade, craft, boost, pace, slots);
     }
 
     public Wire withSplit(Split next) {
         return new Wire(id, from, to, kind, filters, deny, keep, priority, next, enabled, fromSide, toSide,
-                upgrade, craft, boost, pace);
+                upgrade, craft, boost, pace, slots);
     }
 
     public Wire withUpgrade(Optional<Upgrade> value) {
         return new Wire(id, from, to, kind, filters, deny, keep, priority, split, enabled, fromSide, toSide,
-                value, craft, boost, pace);
+                value, craft, boost, pace, slots);
     }
 
     public Wire withCraft(long amount) {
         return new Wire(id, from, to, kind, filters, deny, keep, priority, split, enabled, fromSide, toSide,
-                upgrade, amount, boost, pace);
+                upgrade, amount, boost, pace, slots);
     }
 
     public Wire withBoost(int level) {
         return new Wire(id, from, to, kind, filters, deny, keep, priority, split, enabled, fromSide, toSide,
-                upgrade, craft, level, pace);
+                upgrade, craft, level, pace, slots);
     }
 
     public Wire withPace(WirePace next) {
         return new Wire(id, from, to, kind, filters, deny, keep, priority, split, enabled, fromSide, toSide,
-                upgrade, craft, boost, next);
+                upgrade, craft, boost, next, slots);
+    }
+
+    public Wire withSlots(SlotRules next) {
+        return new Wire(id, from, to, kind, filters, deny, keep, priority, split, enabled, fromSide, toSide,
+                upgrade, craft, boost, pace, next);
     }
 
     // ---- what counts for an entry of the filters

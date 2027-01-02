@@ -180,6 +180,9 @@ files = ["client/wires/WireLines.java", "client/wires/WirePen.java", "client/wir
 [wiresMeShot]
 # With AE2 and real clicks: the link, a node from the ME storage and a crafted one, a wire that keeps a chest stocked.
 files = ["wires/me/**", "client/wires/WiresScreen.java", "client/wires/WireSettingsScreen.java", "client/wires/WireUpgradeMenu.java", "client/wires/WireLook.java", "client/dev/WiresMeShot.java", "dev/MeWorkshop.java"]
+[wireSlotsShot]
+# Choosing slots: five furnaces with real clicks, the panel in every size and both themes, picking in a furnace, Mekanism machines and an inscriber.
+files = ["client/wires/WireSlotPanel.java", "client/wires/WirePick.java", "client/wires/WireSettingsScreen.java", "wires/SlotView.java", "wires/engine/SlotMatch.java", "wires/engine/SlotProbe.java", "client/dev/WireSlotsShot.java"]
 [wiresShot]
 # The whole way too: nodes, chart, engine. WireGraph for the places of boxes.
 files = ["client/dev/WiresShot.java", "client/dev/WiresLive.java", "client/wires/WirePath.java", "client/wires/Wire[!HLPW]*.java", "client/wires/WireLa*.java", "client/wires/WireLook.java", "client/wires/WireLevels.java", "client/wires/AmountText.java", "client/wires/ChemicalIcon.java", "client/wires/WireHighlight.java", "client/wires/node/**", "wires/WireGraph.java", "wires/WireNetwork.java", "wires/WireHub.java", "wires/WireManage.java", "wires/WireSnapshot.java", "client/dev/WiresGuest.java"]
@@ -374,6 +377,14 @@ files = ["wires/node/**", "dev/WireNodesCheck.java"]
 
 [wiresCheck]
 files = ["wires/engine/**", "wires/carry/**", "wires/*.java", "dev/WiresCheck.java", "mixin/WaystoneWireToolMixin.java", "dev/WireNetsCheck.java", "dev/WireHandCheck.java", "dev/WireLevelsCheck.java", "dev/WireSignalsCheck.java", "dev/WireSettingsCheck.java", "dev/ScriptedPlayer.java", "mixin/SignalGetterWireMixin.java", "mixin/RedStoneWireBlock*.java"]
+
+[wireSlotsCheck]
+# Chosen slots of an item wire: five furnaces, sides, slots that are gone, what the window asks. Needs run-wires-slots/mods (Mekanism).
+files = ["wires/SlotRules.java", "wires/SlotView.java", "wires/Wire.java", "wires/WireGraph.java", "wires/engine/BlockSlots.java", "wires/engine/MekanismSlots.java", "wires/engine/Ae2Slots.java", "wires/engine/SlotTwin.java", "wires/engine/SlotMatch.java", "wires/engine/SlotPick.java", "wires/engine/SlotProbe.java", "wires/engine/Endpoint.java", "wires/engine/Route.java", "dev/WireSlotsCheck.java"]
+
+[wireMachinesCheck]
+# Chosen slots on real machines of other mods: both items where they belong, the result out. Needs run-wires-machines/mods (docs/agents/wires.md).
+files = ["wires/engine/BlockSlots.java", "wires/engine/MekanismSlots.java", "wires/engine/Ae2Slots.java", "wires/engine/SlotTwin.java", "wires/engine/SlotMatch.java", "wires/engine/SlotPick.java", "wires/engine/SlotProbe.java", "dev/WireMachinesCheck.java"]
 
 [wireSoulsCheck]
 files = ["wires/engine/WireSouls.java", "wires/engine/MeSouls.java", "dev/WireSoulsCheck.java"]

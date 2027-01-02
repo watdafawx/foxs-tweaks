@@ -216,7 +216,7 @@ public final class WireEngine {
 
             // Do not spread the sleepers over the ticks: in a chain of blocks each wire would then wait for the next one to wake, one after the
             // other, where now all go on in the same tick. When they are too many for one tick, the budget spreads them.
-            route.delay = result == Status.MOVING ? 1 : Math.min(LONGEST, route.delay * 2);
+            route.delay = route.worked ? 1 : Math.min(LONGEST, route.delay * 2);
             route.wake = now + route.delay;
         }
     }

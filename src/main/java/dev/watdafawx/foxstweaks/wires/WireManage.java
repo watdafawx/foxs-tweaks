@@ -477,7 +477,8 @@ public final class WireManage {
     }
 
     /** A box of another network may only be wired by someone who may edit that network too. Null when it may. */
-    private static @Nullable Component usable(ServerPlayer player, WireNet net, int id) {
+    /** Why that player may not use a box now, as one of a linked network, or null. */
+    static @Nullable Component usable(ServerPlayer player, WireNet net, int id) {
         var remote = Optional.ofNullable(net.graph.boxes().get(id)).flatMap(Box::remote).orElse(null);
 
         if (remote == null)

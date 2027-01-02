@@ -247,7 +247,7 @@ public final class WireView {
             var status = wire.enabled() ? this.status.getOrDefault(wire.id(), Status.IDLE) : Status.OFF;
             var trace = traces.get(wire.id());
 
-            if (trace != null && now - trace.at < HOLD && status != Status.OFF && status != Status.PAUSED)
+            if (trace != null && now - trace.at < HOLD && status != Status.OFF && status != Status.PAUSED && status != Status.SLOT_GONE)
                 status = Status.MOVING;
 
             var cargo = wire.kind() == Kind.SOUL ? Integer.toString(wire.boost()) : trace != null && !trace.cargo.isEmpty() ? trace.cargo : wire.kind().filterable() && !wire.deny() && !wire.filter().isEmpty() ? wire.filter().getFirst() : "";
@@ -260,10 +260,10 @@ public final class WireView {
                     last.since.put(wire.id(), now);
             }
 
-            if (before != null && status == before.status && status != Status.MISSING && cargo.equals(before.cargo))
+            if (before != null && status == before.status && status != Status.MISSING && status != Status.SLOT_GONE && cargo.equals(before.cargo))
                 return before;
 
-            var next = new Doing(status, cargo, status == Status.MISSING ? Optional.ofNullable(missing.get(wire.id())) : Optional.empty());
+            var next = new Doing(status, cargo, status == Status.MISSING || status == Status.SLOT_GONE ? Optional.ofNullable(missing.get(wire.id())) : Optional.empty());
             return next.equals(before) ? before : next;
         }
     }

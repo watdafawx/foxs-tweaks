@@ -136,7 +136,7 @@ public record WireEdit(Op op, int a, int b, List<Integer> boxes, String text, Op
 
     /** Never trusted: a changed client can send any wire. */
     private static Wire sane(Wire w) {
-        return w.withFilter(w.filters().sane(), w.deny()).withPriority(Mth.clamp(w.priority(), -999, 999));
+        return w.withFilter(w.filters().sane(), w.deny()).withSlots(w.slots().sane()).withPriority(Mth.clamp(w.priority(), -999, 999));
     }
 
     public void apply(WireGraph graph) {

@@ -23,6 +23,8 @@ import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.LinkState;
 import dev.watdafawx.foxstweaks.wires.Linked;
 import dev.watdafawx.foxstweaks.wires.NodeRef;
+import dev.watdafawx.foxstweaks.wires.SlotRules;
+import dev.watdafawx.foxstweaks.wires.SlotView;
 import dev.watdafawx.foxstweaks.wires.Status;
 import dev.watdafawx.foxstweaks.wires.Tier;
 import dev.watdafawx.foxstweaks.wires.Wire;
@@ -388,10 +390,27 @@ public final class WiresScreen extends Screen implements KitScaled {
         note = said;
     }
 
+    /** Back from the screen of a block, which took the place of this one: the wire's window opens again with its slots. */
+    void returned(int wire, int end, @Nullable UUID block, SlotRules.@Nullable Rule slot) {
+        if (connected())
+            PacketDistributor.sendToServer(new WireNetwork.Request(WireNetwork.Look.OPEN, Optional.of(data.info().id()), sent));
+
+        if (!graph().wires().containsKey(wire))
+            return;
+
+        selectWire(wire);
+        settings.back(end, block, slot);
+    }
+
     /** What the ME storage has of the upgrades: the answer goes to {@link #stored}. */
     void askStored() {
         if (connected())
             PacketDistributor.sendToServer(new WireNetwork.AskStored());
+    }
+
+    void slots(SlotView.Slots answer) {
+        if (settings != null)
+            settings.slots(answer);
     }
 
     void stored(List<WireWheel.Stock> levels) {

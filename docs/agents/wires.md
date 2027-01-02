@@ -215,6 +215,39 @@ second time, and a wire with nothing to do waits longer each time. `WireLevelsCh
 `Endpoint` caches sided capabilities. `MePort` uses powered ME operations and requires an allow list to export.
 `Transit` saves rejected inserts that cannot return to their source and retries once per second.
 
+## Chosen slots (`SlotRules`, `SlotView`, `engine/Slot*`, `engine/BlockSlots`; client: `WireSlotPanel`, `WirePick`)
+
+Item wires only. `Wire#slots` holds a list of `Rule` for each end; empty = any slot, saved and run exactly as before there were any.
+
+- **A rule** is for all blocks of a box or for one (`node`); that one's goes before the shared one for the same slot, and `use` false leaves a shared
+  slot out. With a rule only chosen slots count for that block. Each has a filter of its own; the wire's filter counts too.
+- **Which slot:** `slot` is the block's own number (`size` 0) where that is known: vanilla containers and Mekanism. Else it is the index in what `face`
+  shows, with the number of slots seen then. Another block, another count or a slot no side shows any more: the rule stops with `Status.SLOT_GONE`.
+  **Never fall back to another slot.** Everything goes through the handler of a side, so its rules about putting in and taking out hold.
+- **Sides:** some machines show the same slots on every side but take a thing only through some (Mystical Agriculture's fuel). `sides` has those that
+  surely show the same slot, and `SlotPick` tries them. "Looks alike" is no proof: `SlotTwin` makes a copy of the block entity in no world, puts a
+  marked stick into every slot and sees where the marks come out. A failed copy only means "unknown". Titanium machines look at the world to
+  find their sides, so they get it for that one question and never while marks are put in.
+- **Asking** (`SlotProbe`, packets `Ask` and `Slots`): the server looks, the client never does. Mod machines have to be in chunks the player has loaded.
+- **Pick in machine** (`Pick`, `Picking`): the server opens the block's menu the way a click with an empty hand does (reach aside; same dimension,
+  `WireHand.mayOpen`, `RightClickBlock`, locks), sends what each menu slot is (`SlotMatch`) and **closes the menu in the same tick**. So no click of
+  any client can move anything. The client keeps the screen and swallows all input (`WirePick`). `SlotMatch` only trusts the same place in the same inventory, or a mark in the
+  twin; else the slot is grey and says why. `HIDDEN`: no side reaches it. `UNSURE`: cannot be told.
+- Roles ("Fuel", "Extra") come from vanilla's blocks, Mekanism's side setup, AE2's slot semantics, or the class of the screen's slot. They are only
+  names, but for one thing: an "out" slot of a target cannot be chosen.
+
+Tried on real machines (`runWireMachinesCheck`), filling, taking out and picking:
+
+| Works | Notes |
+|---|---|
+| Brewing stand, Iron Furnaces, Mekanism osmium compressor, purification chamber, combiner, metallurgic infuser, infusing factory | |
+| AE2 inscriber | top, bottom, middle and out told apart |
+| Ender IO sag mill, alloy smelter, slice and splice | the capacitor too |
+| Mystical Agriculture reprocessor, soul extractor | fuel only through some sides, see above |
+| Industrial Foregoing dissolution chamber, enchantment applicator | |
+| Modern Industrialization boiler, mixer | its fluid slots cannot be told apart and stay grey |
+| **Botany Pots hopper pot: does not work** | soil and seed are on no side |
+
 ## AE2 (`wires/me/`, `engine/WireCrafts`)
 `MeLink` is the only door: it has no AE2 types and says "no link" without AE2. Behind it are `MeReach` (link, range, storage) and `MeJob`
 (a crafting job), which nothing else may name; `MePort` in the engine makes `MeJob`s too. `MeStore` and `MeCraft` are their AE2-free sides.
@@ -253,6 +286,12 @@ from 2000 types, power and fluid. About 2 minutes. Mods in `run-wires-bench/mods
   a wire with its side set costs a third of one on Auto.
 
 ## Checks
+- `runWireSlotsCheck` (headless, `run-wires-slots/`: Mekanism): five furnaces, scopes, sides, a changed side setup, slots that are gone, old saves,
+  forged and refused picks. `runWireMachinesCheck` (headless, `run-wires-machines/`: Mekanism, AE2, GuideME, Industrial Foregoing, Titanium, Ender IO,
+  Iron Furnaces, Mystical Agriculture, Cucumber, Botany Pots, Bookshelf, Prickle, Modern Industrialization, all in the ATM10 instance): the table above. Each
+  has its own port in `server.properties`, so both run at once.
+- `runWireSlotsShot` (on rig, `run-wires-gui/`): the panel with real clicks (five furnaces in 14), every size and theme, picking in a furnace, Mekanism
+  machines and the inscriber. The smallest the window fits with a panel is 480x270 (1080p at scale 4), as before with an open filter.
 - `runWiresMeCheck` (headless, `run-wires-me/`: AE2, GuideME): `dev/WireMeCheck` on a real network from `dev/MeWorkshop`, whose "machine" is a chest
   that works only when told, so a job hangs as long as a case needs. Every failure with a count of all items, and a real reload of the chunk
   and our files with jobs running. The last report line is `done`.

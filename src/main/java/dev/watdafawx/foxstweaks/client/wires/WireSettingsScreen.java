@@ -23,6 +23,7 @@ import org.lwjgl.glfw.GLFW;
 import dev.watdafawx.foxstweaks.ClientConfig;
 import dev.watdafawx.foxstweaks.client.kit.FoxKit;
 import dev.watdafawx.foxstweaks.wires.Kind;
+import dev.watdafawx.foxstweaks.wires.SlotView;
 import dev.watdafawx.foxstweaks.wires.Split;
 import dev.watdafawx.foxstweaks.wires.Status;
 import dev.watdafawx.foxstweaks.wires.Tier;
@@ -78,15 +79,15 @@ import dev.watdafawx.foxstweaks.client.search.SearchAssist;
  * <p>Keep it to one line and one height for every setting. What does not fit goes into a tooltip.
  */
 public final class WireSettingsScreen extends Screen implements KitScaled {
-    private static final int PAD = 7, LEFT_W = 166, GAP = 10, RIGHT_W = 162, W = PAD + LEFT_W + GAP + RIGHT_W + PAD;
-    /** From one setting to the next. Every control starts at the same place and ends with the column. */
-    private static final int ROW = 17, AT = 62, CONTROL = LEFT_W - AT, HALF = (CONTROL - 8) / 2;
+    static final int PAD = 7, LEFT_W = 166, GAP = 10, RIGHT_W = 162, W = PAD + LEFT_W + GAP + RIGHT_W + PAD;
+    /** Every control starts at the same place and ends with the column. */
+    private static final int AT = 62, CONTROL = LEFT_W - AT, HALF = (CONTROL - 8) / 2;
     /** Below the start of the inventory: its hotbar and its end. */
     private static final int HOTBAR = 58, INVENTORY = 76;
     /** The filter slots, larger than those of the inventory. */
     private static final int SLOT = 22, PITCH = (RIGHT_W - SLOT) / (WireFilter.SLOTS - 1);
     /** The panel of an open filter. */
-    private static final int COLUMNS = 6, INNER = COLUMNS * 18, PANEL_W = INNER + 14, GRID = 25;
+    static final int COLUMNS = 6, INNER = COLUMNS * 18, PANEL_W = INNER + 14, GRID = 25;
     /** An entry's slot is taller than wide: below the icon is room for the strip of one with amounts of its own. */
     private static final int STRIP = 2, CELL = 18 + STRIP;
     /** Kept free at the edge of the screen. */
@@ -107,6 +108,8 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
     private int id, from, to;
     private GuiKitTheme theme = FoxKit.PREFS.loadTheme();
     private int left, top, tall;
+    /** From one setting to the next: a pixel less where the screen is low. */
+    private int row = 17;
     /** Where the parts start: both columns, the tabs, the body and the inventory. */
     private int lx, rx, tabs, body, slots, inventory, headH;
     private final List<Label> labels = new ArrayList<>();
@@ -116,6 +119,8 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
     private int open = -1;
     /** The end whose block is in that panel instead: 0 the source, 1 the target, -1 none. */
     private int picking = -1;
+    /** The slots of an end, in that panel as well. */
+    private final WireSlotPanel slotPanel = new WireSlotPanel(this);
     private final WireSideView.Motion motion = new WireSideView.Motion();
     /** The entry of it whose amounts are in the panel. */
     private @Nullable String picked;
@@ -147,12 +152,12 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
 
     // ---- data
 
-    private WireGraph graph() {
+    WireGraph graph() {
         return chart.data().graph();
     }
 
     /** Never null while the window shows: {@link #refresh} leaves a wire that is gone. */
-    private Wire wire() {
+    Wire wire() {
         var wire = graph().wires().get(id);
         return wire != null ? wire : Wire.create(id, from, to, Kind.ITEM);
     }
@@ -201,7 +206,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
     }
 
     /** Something for the player to know. The chart has a line for that too, and calls {@link #tell}. */
-    private void say(String key, Object... args) {
+    void say(String key, Object... args) {
         chart.notice(WireLook.text(key, args));
     }
 
@@ -218,7 +223,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
     }
 
     /** The same for a change that moves or renames something in the window. */
-    private void change(UnaryOperator<Wire> change) {
+    void change(UnaryOperator<Wire> change) {
         set(change);
         rebuildWidgets();
     }
@@ -242,7 +247,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         return WiresScreen.SCALE;
     }
 
-    private GuiKitTheme theme() {
+    GuiKitTheme theme() {
         return theme;
     }
 
@@ -255,7 +260,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         return font.split(name(source), (source ? LEFT_W : RIGHT_W) - 22);
     }
 
-    private <T extends AbstractWidget> T put(String key, T widget, int x, int y, @Nullable Component tip) {
+    <T extends AbstractWidget> T put(String key, T widget, int x, int y, @Nullable Component tip) {
         widget.setPosition(x, y);
 
         if (tip != null)
@@ -265,7 +270,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         return addRenderableWidget(widget);
     }
 
-    private KitButton key(int w, int h, Component label, Runnable press) {
+    KitButton key(int w, int h, Component label, Runnable press) {
         return new KitButton(this::theme, 0, 0, w, h, label, b -> press.run());
     }
 
@@ -294,6 +299,9 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         if (!filters)
             open = -1;
 
+        if (wire.kind() != Kind.ITEM)
+            slotPanel.forget();
+
         if (!wire.kind().moves())
             picking = -1;
 
@@ -304,10 +312,17 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         headH = lines > 1 ? 10 * lines - 1 : 19;
         var places = placeTabs();
         var tabRows = places.getLast()[1] + 1;
-        int settings = wire.kind().moves() ? 6 : 3, upgrade = 3 * ROW;
-        var bodyH = Math.max(filters ? settings * ROW + upgrade + 5 + 18 : settings * ROW + 5 + 18,
-                INVENTORY + 11 + (filters ? 0 : wire.kind().moves() ? upgrade + 6 : 6));
-        tall = 7 + headH + 9 + tabRows * ROW - 1 + 10 + bodyH + PAD;
+        // With a line more for the slots of an item wire.
+        int settings = wire.kind() == Kind.ITEM ? 7 : wire.kind().moves() ? 6 : 3, bodyH;
+        row = 18;
+
+        do {
+            row--;
+            var upgrade = 3 * row;
+            bodyH = Math.max(filters ? settings * row + upgrade + 5 + 18 : settings * row + 5 + 18,
+                    INVENTORY + 11 + (filters ? 0 : wire.kind().moves() ? upgrade + 6 : 6));
+            tall = 7 + headH + 9 + tabRows * row - 1 + 10 + bodyH + PAD;
+        } while (tall > height && row > 16);
 
         left = Math.max((width - W) / 2, beside() ? EDGE + PANEL_W + 2 : 0);
         left = Math.max(0, Math.min(left, width - W - EDGE));
@@ -315,16 +330,16 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         lx = left + PAD;
         rx = lx + LEFT_W + GAP;
         tabs = top + 7 + headH + 9;
-        body = tabs + tabRows * ROW - 1 + 10;
+        body = tabs + tabRows * row - 1 + 10;
         inventory = body + bodyH - INVENTORY;
         // Halfway between the line above and the inventory's.
-        slots = (body + 16 + inventory - 11 - SLOT) / 2;
+        slots = slotPanel.lists() ? body + 18 : (body + 16 + inventory - 11 - SLOT) / 2;
 
         addTabs(places);
         addSettings(wire);
 
         if (wire.kind().moves())
-            addUpgrade(wire, filters ? lx : rx, filters ? body + settings * ROW : body);
+            addUpgrade(wire, filters ? lx : rx, filters ? body + settings * row : body);
 
         addActions(wire, body + bodyH - 18);
 
@@ -336,6 +351,8 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
             addFilter(wire);
         else if (picking >= 0)
             addPicker();
+        else if (slotPanel.isOpen())
+            slotPanel.init();
     }
 
     /** Someone else's change must not take what is being typed, nor store it half. */
@@ -390,17 +407,17 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
     private List<int[]> placeTabs() {
         List<int[]> places = new ArrayList<>();
         var pair = pair();
-        int x = 0, row = 0;
+        int x = 0, line = 0;
 
         for (var i = 0; i <= pair.size(); i++) {
             var w = i < pair.size() ? tabW(pair.get(i)) : addW();
 
-            if (x + w > W - 2 * PAD - (row == 0 ? 20 : 0)) {
+            if (x + w > W - 2 * PAD - (line == 0 ? 20 : 0)) {
                 x = 0;
-                row++;
+                line++;
             }
 
-            places.add(new int[] { x, row });
+            places.add(new int[] { x, line });
             x += w + 2;
         }
 
@@ -431,14 +448,14 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
                     g.drawString(font, getMessage(), getX() + 12, getY() + 4 + yOff, color, false);
                 }
             };
-            put("tab" + i, tab.setSelected(wire.id() == id), lx + places.get(i)[0], tabs + places.get(i)[1] * ROW, null);
+            put("tab" + i, tab.setSelected(wire.id() == id), lx + places.get(i)[0], tabs + places.get(i)[1] * row, null);
         }
 
         var last = places.getLast();
         var kinds = Kind.usable().stream().filter(k -> freeSide(k) != null).toList();
         var menu = new KitPopover(this::theme, 72, 0).attach(FoxKit.POPOVERS, this);
         put("add", new KitButton(this::theme, 0, 0, addW(), 16, WireLook.text("wire.add"), b -> menu.toggle(b, KitPopover.Side.BELOW, width, height)),
-                lx + last[0], tabs + last[1] * ROW, WireLook.text("wire.add.tip")).active = !kinds.isEmpty();
+                lx + last[0], tabs + last[1] * row, WireLook.text("wire.add.tip")).active = !kinds.isEmpty();
 
         for (var kind : kinds)
             menu.addMenuItem(WireLook.text("kind." + WireLook.lower(kind)), () -> add(kind));
@@ -499,6 +516,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
     private void show(Wire next) {
         become(next);
         chart.shown(next);
+        slotPanel.forget();
         open = -1;
         scroll = 0;
         line = "";
@@ -508,8 +526,8 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
 
     // ---- the settings
 
-    private void label(int row, String key, Component tip) {
-        label(lx, body + row * ROW, WireLook.text(key), tip);
+    private void label(int line, String key, Component tip) {
+        label(lx, body + line * row, WireLook.text(key), tip);
     }
 
     private void label(int x, int y, Component text, @Nullable Component tip) {
@@ -529,43 +547,101 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
 
         label(1, "carries", WireLook.text("carries.tip"));
         var kinds = Kind.usable().stream().filter(k -> k == wire.kind() || k.filterable() || pair().stream().noneMatch(w -> w.kind() == k && w.from() == from)).toList();
-        put("carries", new KitDropdown<>(this::theme, FoxKit.POPOVERS, CONTROL, 16, kinds, wire.kind(), WireSettingsScreen::kind, this::turn), lx + AT, y + ROW,
+        put("carries", new KitDropdown<>(this::theme, FoxKit.POPOVERS, CONTROL, 16, kinds, wire.kind(), WireSettingsScreen::kind, this::turn), lx + AT, y + row,
                 WireLook.text("carries.tip"));
 
         if (wire.kind() == Kind.SOUL) {
             label(2, "boost", WireLook.text("boost.tip"));
             put("boost", new KitSegmentedControl(this::theme, 0, 0, CONTROL, 16, IntStream.rangeClosed(1, Wire.MAX_BOOST).mapToObj(n -> (Component) Component.literal("" + n)).toList(),
-                    wire.boost() - 1, i -> change(w -> w.withBoost(i + 1))), lx + AT, y + 2 * ROW, WireLook.text("boost.tip"));
-            label(lx, y + 3 * ROW, WireLook.text(wire.boost() == 1 ? "boost.cost.one" : "boost.cost", wire.boost()), WireLook.text("soul.about"));
+                    wire.boost() - 1, i -> change(w -> w.withBoost(i + 1))), lx + AT, y + 2 * row, WireLook.text("boost.tip"));
+            label(lx, y + 3 * row, WireLook.text(wire.boost() == 1 ? "boost.cost.one" : "boost.cost", wire.boost()), WireLook.text("soul.about"));
         }
 
         if (wire.kind() == Kind.REDSTONE)
-            label(lx, y + 2 * ROW, WireLook.text("signal.short"), WireLook.text("signal.about"));
+            label(lx, y + 2 * row, WireLook.text("signal.short"), WireLook.text("signal.about"));
 
         if (!wire.kind().moves())
             return;
 
         label(2, "sides", WireLook.text("sides.tip"));
-        put("from_side", sideKey(0), lx + AT, y + 2 * ROW, WireLook.text(whole(0) ? "side.whole.tip" : "from_side.tip"));
-        put("to_side", sideKey(1), lx + LEFT_W - HALF, y + 2 * ROW, WireLook.text(whole(1) ? "side.whole.tip" : "to_side.tip"));
+        put("from_side", sideKey(0), lx + AT, y + 2 * row, WireLook.text(whole(0) ? "side.whole.tip" : "from_side.tip"));
+        put("to_side", sideKey(1), lx + LEFT_W - HALF, y + 2 * row, WireLook.text(whole(1) ? "side.whole.tip" : "to_side.tip"));
 
-        label(4, "split", WireLook.text("split.tip"));
+        var after = 3;
+
+        if (wire.kind() == Kind.ITEM) {
+            after++;
+            label(3, "slots", WireLook.text("slots.tip"));
+            put("slots_from", slotsKey(0), lx + AT, y + 3 * row, WireLook.text(whole(0) ? "slots.whole.tip" : "slots.from.tip"));
+            put("slots_to", slotsKey(1), lx + LEFT_W - HALF, y + 3 * row, WireLook.text(whole(1) ? "slots.whole.tip" : "slots.to.tip"));
+        }
+
+        label(after + 1, "split", WireLook.text("split.tip"));
         put("split", new KitDropdown<>(this::theme, FoxKit.POPOVERS, CONTROL, 16, List.of(Split.values()), wire.split(), s -> WireLook.text("split." + WireLook.lower(s)),
-                s -> change(w -> w.withSplit(s))), lx + AT, y + 4 * ROW, WireLook.text("split.tip"));
+                s -> change(w -> w.withSplit(s))), lx + AT, y + (after + 1) * row, WireLook.text("split.tip"));
 
-        label(5, "priority", WireLook.text("priority.tip"));
-        put("priority", new KitNumericStepper(this::theme, 0, 0, CONTROL, 16, wire.priority(), -999, 999, 1, 10, n -> set(w -> w.withPriority(n))), lx + AT, y + 5 * ROW,
+        label(after + 2, "priority", WireLook.text("priority.tip"));
+        put("priority", new KitNumericStepper(this::theme, 0, 0, CONTROL, 16, wire.priority(), -999, 999, 1, 10, n -> set(w -> w.withPriority(n))), lx + AT, y + (after + 2) * row,
                 lines(WireLook.text("priority.tip"), WireLook.text("priority.steps")));
 
         var stocks = wire.kind().filterable();
         Component keepTip = WireLook.text("keep.tip"), stockTip = lines(WireLook.text("stock.tip"), WireLook.canCraft(graph(), wire) ? WireLook.text("stock.crafts") : Component.empty());
-        label(3, "keep", stocks ? WireLook.text("keep.both", keepTip, WireLook.text("stock.tip")) : keepTip);
-        put("keep", new Amount(stocks ? HALF : CONTROL, WireLook.text("keep.name"), keepTip, wire.keep(), true, null, n -> set(w -> w.withKeep(n))), lx + AT, y + 3 * ROW, null);
+        label(after, "keep", stocks ? WireLook.text("keep.both", keepTip, WireLook.text("stock.tip")) : keepTip);
+        put("keep", new Amount(stocks ? HALF : CONTROL, WireLook.text("keep.name"), keepTip, wire.keep(), true, null, n -> set(w -> w.withKeep(n))), lx + AT, y + after * row, null);
 
         // Each under the side it is about.
         if (stocks)
             put("stock", new Amount(HALF, WireLook.text("stock.name"), stockTip, wire.craft(), wire.canStock(), null, n -> set(w -> w.withCraft(n))), lx + LEFT_W - HALF,
-                    y + 3 * ROW, null);
+                    y + after * row, null);
+    }
+
+    /** Which slots an end uses. Of an ME storage there are none to choose, only to take off again. */
+    private KitButton slotsKey(int end) {
+        var key = key(HALF, 16, slotPanel.key(end == 0), () -> openSlots(slotPanel.end() == end ? -1 : end)).setSelected(slotPanel.end() == end);
+        key.active = !whole(end) || !wire().slots().at(end == 0).isEmpty();
+        return key;
+    }
+
+    void openSlots(int end) {
+        open = -1;
+        picking = -1;
+        line = "";
+        slotPanel.open(end);
+        rebuildWidgets();
+    }
+
+    void back(int end, @Nullable java.util.UUID block, dev.watdafawx.foxstweaks.wires.SlotRules.@Nullable Rule slot) {
+        slotPanel.back(end, block, slot);
+        rebuildWidgets();
+    }
+
+    void slots(SlotView.Slots answer) {
+        slotPanel.receive(answer);
+    }
+
+    /** Laid out anew with the next frame. */
+    void again() {
+        stale = true;
+    }
+
+    int top() {
+        return top;
+    }
+
+    int tall() {
+        return tall;
+    }
+
+    int rightX() {
+        return rx;
+    }
+
+    int filtersEnd() {
+        return slots + SLOT;
+    }
+
+    int inventoryY() {
+        return inventory;
     }
 
     private void sides(Optional<Direction> source, Optional<Direction> target) {
@@ -620,6 +696,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
 
         if (end >= 0) {
             open = -1;
+            slotPanel.open(-1);
             line = "";
         }
 
@@ -734,10 +811,10 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
                 var color = theme().text | 0xFF000000;
                 int x = getX() + 2, y = getY() + 3;
 
-                for (var row = 0; row < EYE.length; row++)
-                    for (var column = 0; column < EYE[row].length(); column++)
-                        if (EYE[row].charAt(column) == '#')
-                            g.fill(x + column, y + row, x + column + 1, y + row + 1, color);
+                for (var line = 0; line < EYE.length; line++)
+                    for (var column = 0; column < EYE[line].length(); column++)
+                        if (EYE[line].charAt(column) == '#')
+                            g.fill(x + column, y + line, x + column + 1, y + line + 1, color);
 
                 if (!on)
                     for (var i = 0; i < 7; i++)
@@ -764,7 +841,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
 
         // Later: the list it was picked from is still closing.
         minecraft.tell(() -> {
-            if (wire.filters().isEmpty() && !wire.deny() && wire.keep() == 0 && wire.craft() == 0 && wire.pace().equals(WirePace.FULL))
+            if (wire.filters().isEmpty() && !wire.deny() && wire.keep() == 0 && wire.craft() == 0 && wire.pace().equals(WirePace.FULL) && wire.slots().isEmpty())
                 turned(next);
             else
                 ask(next);
@@ -780,7 +857,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
             turned(next);
         }), 0, 14);
         ask.add(key(61, 16, WireLook.text("cancel"), ask::close), 63, 14);
-        ask.open(lx + AT, body + ROW, CONTROL, 16, KitPopover.Side.BELOW, width, height);
+        ask.open(lx + AT, body + row, CONTROL, 16, KitPopover.Side.BELOW, width, height);
     }
 
     private void turned(Kind next) {
@@ -878,14 +955,14 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         var least = tier().ticks(wire.kind());
         var unit = WireLook.unit(wire.kind());
         var batchTip = lines(WireLook.text("batch.tip", AmountText.full(most) + unit), steps(batchSteps(wire.kind(), most), ""));
-        label(x, y + ROW, WireLook.text("batch"), batchTip);
+        label(x, y + row, WireLook.text("batch"), batchTip);
         put("batch", new WireStepper(this::theme, CONTROL, WireLook.text("batch"), 1, most, wire.pace().batch(tier(), wire.kind()), batchSteps(wire.kind(), most),
-                wire.kind() != Kind.ITEM ? unit : "", n -> set(w -> w.withPace(new WirePace(n == most ? 0 : n, w.pace().delay())))), at, y + ROW, batchTip);
+                wire.kind() != Kind.ITEM ? unit : "", n -> set(w -> w.withPace(new WirePace(n == most ? 0 : n, w.pace().delay())))), at, y + row, batchTip);
 
         var delayTip = lines(WireLook.text("delay.tip", least), steps(DELAY_STEPS, "t"));
-        label(x, y + 2 * ROW, WireLook.text("delay"), delayTip);
+        label(x, y + 2 * row, WireLook.text("delay"), delayTip);
         put("delay", new WireStepper(this::theme, CONTROL, WireLook.text("delay"), least, WirePace.LONGEST, wire.pace().delay(tier(), wire.kind()), DELAY_STEPS, "t",
-                n -> set(w -> w.withPace(new WirePace(w.pace().batch(), n == least ? 0 : (int) n)))), at, y + 2 * ROW, delayTip);
+                n -> set(w -> w.withPace(new WirePace(w.pace().batch(), n == least ? 0 : (int) n)))), at, y + 2 * row, delayTip);
     }
 
     /** Items by stacks; the rest from about a thousandth of the most one send carries, ten times more with each key. */
@@ -1024,18 +1101,18 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
 
     /** Whether the panel beside the window is there. */
     private boolean beside() {
-        return open >= 0 || picking >= 0;
+        return open >= 0 || picking >= 0 || slotPanel.isOpen();
     }
 
-    private int panelX() {
+    int panelX() {
         return left - 2 - PANEL_W + 7;
     }
 
     private void addFilter(Wire wire) {
         int px = panelX(), typedY = top + tall - PAD - 16;
         // What a blacklist names never moves, so there is nothing to keep or stock of it.
-        var amountsY = typedY - 4 - ROW;
-        nameY = wire.deny() ? amountsY : amountsY - ROW;
+        var amountsY = typedY - 4 - row;
+        nameY = wire.deny() ? amountsY : amountsY - row;
         rows = (nameY - 3 - top - GRID) / CELL;
         scroll = Mth.clamp(scroll, 0, lastRow());
 
@@ -1117,6 +1194,10 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         open = -1;
         picking = -1;
         line = "";
+
+        if (slotPanel.isOpen())
+            slotPanel.open(-1);
+
         rebuildWidgets();
     }
 
@@ -1124,6 +1205,10 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         var next = index == open ? -1 : Math.min(index, filters().slots().size());
         open = next;
         picking = -1;
+
+        if (slotPanel.isOpen())
+            slotPanel.open(-1);
+
         line = "";
         picked = null;
         scroll = 0;
@@ -1184,6 +1269,11 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
             return;
         }
 
+        if (slotPanel.isOpen()) {
+            slotPanel.take(stack);
+            return;
+        }
+
         if (open >= 0) {
             if (!hasShiftDown() && entries(open).stream().anyMatch(e -> e.id().equals(entry)))
                 remove(entry);
@@ -1206,11 +1296,14 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
     }
 
     /** What an entry stands for. */
-    private List<Object> types(String entry) {
+    List<Object> types(String entry) {
         return members.computeIfAbsent(wire().kind() + entry, k -> WireLook.members(wire().kind(), entry));
     }
 
     private boolean covered(ItemStack stack) {
+        if (slotPanel.isOpen())
+            return slotPanel.filters(stack);
+
         var type = open < 0 || stack.isEmpty() ? null : Carrier.of(wire().kind()).named(stack);
         return type != null && entries(open).stream().anyMatch(e -> types(e.id()).contains(type));
     }
@@ -1307,27 +1400,33 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
                 ink(color(wire.kind(), status)), false);
 
         if (wire.kind().moves())
-            arrow(g, lx + AT + CONTROL / 2 - 3, body + 2 * ROW + 8);
+            arrow(g, lx + AT + CONTROL / 2 - 3, body + 2 * row + 8);
 
         if (wire.kind().filterable())
-            arrow(g, lx + AT + CONTROL / 2 - 3, body + 3 * ROW + 8);
+            arrow(g, lx + AT + CONTROL / 2 - 3, body + 3 * row + 8);
+
+        if (wire.kind() == Kind.ITEM)
+            arrow(g, lx + AT + CONTROL / 2 - 3, body + 4 * row + 8);
 
         for (var i = 0; i < 36; i++)
             KitSprites.drawSlot(g, theme, slotX(i), slotY(i));
 
         var news = Util.getMillis() < noticeUntil;
-        g.drawString(font, news ? chart.cut(notice.getString(), RIGHT_W) : WireLook.text("inventory").getString(), rx, inventory - 11, theme.text, false);
+        g.drawString(font, news ? chart.cut(notice.getString(), RIGHT_W) : (slotPanel.isOpen() ? slotPanel.inventoryTitle() : WireLook.text("inventory")).getString(), rx, inventory - 11, theme.text, false);
 
         if (!wire.kind().filterable())
             return;
 
-        if (!news)
+        if (!news && !slotPanel.isOpen())
             right(g, WireLook.text("inventory.click").getString(), rx + RIGHT_W, inventory - 11, theme.muted);
 
         g.drawString(font, WireLook.text("filters"), rx, body + 5, theme.text, false);
 
         for (var i = 0; i < WireFilter.SLOTS; i++)
             bigSlot(g, rx + i * PITCH, slots, SLOT, SLOT);
+
+        if (slotPanel.isOpen())
+            slotPanel.background(g);
 
         if (open < 0)
             return;
@@ -1340,7 +1439,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         if (picked() == null)
             g.drawString(font, WireLook.text("filter.from_inventory"), panelX(), nameY + 5, theme.muted, false);
         else if (!wire.deny())
-            arrow(g, panelX() + OWN_AT + OWN + 1, nameY + ROW + 8);
+            arrow(g, panelX() + OWN_AT + OWN + 1, nameY + row + 8);
     }
 
     private void renderEnd(GuiGraphics g, boolean source, int x) {
@@ -1437,6 +1536,11 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         if (open >= 0)
             renderEntries(g, mouseX, mouseY, lines);
 
+        slotPanel.renderList(g, mouseX, mouseY, lines);
+
+        if (slotPanel.isOpen())
+            slotPanel.render(g, mouseX, mouseY, lines);
+
         if (!lines.isEmpty())
             g.renderComponentTooltip(font, lines, mouseX, mouseY);
 
@@ -1497,11 +1601,11 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         lines.add(stack(over).getHoverName());
 
         if (filters)
-            lines.add(gray(open < 0 ? WireLook.text("inventory.make") : WireLook.text("inventory.put", open + 1)));
+            lines.add(gray(slotPanel.isOpen() ? slotPanel.inventoryTip().copy() : open < 0 ? WireLook.text("inventory.make") : WireLook.text("inventory.put", open + 1)));
     }
 
     /** The ground of a chosen slot. */
-    private void lit(GuiGraphics g, int x, int y, int h) {
+    void lit(GuiGraphics g, int x, int y, int h) {
         g.fill(x, y, x + 18, y + h, theme.btnSelectedBg | 0xFF000000);
         g.fill(x + 1, y + 1, x + 17, y + h - 1, theme.dark ? 0xFF3B5468 : 0xFF7FA6C4);
     }
@@ -1594,7 +1698,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
     }
 
     /** With its sign for a tag or a mod, whose members take turns. */
-    private void icon(GuiGraphics g, String entry, int x, int y) {
+    void icon(GuiGraphics g, String entry, int x, int y) {
         var all = types(entry);
 
         if (all.isEmpty() || !WireLook.typeIcon(g, wire().kind(), all.get((int) (Util.getMillis() / 1000 % all.size())), x, y))
@@ -1656,6 +1760,9 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         setFocused(null);
         int filter = filterAt(mx, my), slot = inventoryAt(mx, my), entry = entryAt(mx, my);
 
+        if (slotPanel.click(mx, my, button))
+            return true;
+
         if (filter >= 0) {
             openFilter(filter);
         } else if (entry >= 0) {
@@ -1682,6 +1789,9 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         if (super.mouseScrolled(mx, my, scrollX, scrollY))
             return true;
 
+        if (slotPanel.scrolled(mx, my, scrollY))
+            return true;
+
         if (open < 0 || !in(mx, my, panelX(), top + GRID, INNER + 6, rows * CELL))
             return false;
 
@@ -1697,6 +1807,8 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
         if (typing && enter) {
             if (getFocused() == named.get("typed"))
                 addTyped();
+            else if (getFocused() == named.get("slot_typed"))
+                slotPanel.addTyped();
             else
                 setFocused(null);
 
@@ -1731,6 +1843,7 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
     @Override
     public void tick() {
         chart.tick();
+        slotPanel.tick();
 
         if (upgrades != null && upgrades.isOpen() && ++ticks % 20 == 0)
             chart.askStored();
@@ -1766,6 +1879,31 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
 
     public Map<String, AbstractWidget> devAll() {
         return named;
+    }
+
+    public int devSlots() {
+        return slotPanel.end();
+    }
+
+    /** The chosen slot of the panel. */
+    public dev.watdafawx.foxstweaks.wires.SlotRules.@Nullable Rule devFocus() {
+        return slotPanel.devFocus();
+    }
+
+    public double @Nullable [] devCell(int slot) {
+        return slotPanel.devCell(slot);
+    }
+
+    public double[] devSlotEntry(int i) {
+        return slotPanel.devEntry(i);
+    }
+
+    public double[] devLine(int i) {
+        return slotPanel.devLine(i);
+    }
+
+    public List<String> devLines() {
+        return slotPanel.devLines();
     }
 
     public int devOpen() {
@@ -1830,6 +1968,18 @@ public final class WireSettingsScreen extends Screen implements KitScaled {
             for (var label : labels)
                 if (label.x < one.getX() + one.getWidth() && label.x + font.width(label.text) > one.getX() && label.y + 5 < one.getY() + one.getHeight() && label.y + 13 > one.getY())
                     wrong.add(label.text.getString() + " under " + one.getMessage().getString());
+        }
+
+        for (var part : slotPanel.devParts()) {
+            if (part[0] < window[0] + 4 || part[0] + part[2] > window[0] + window[2] - 4 || part[1] < window[1] + 4 || part[1] + part[3] > window[1] + window[3] - 4)
+                wrong.add("a part of the slots leaves the window: " + Arrays.toString(part));
+
+            for (var one : all)
+                if (one.getX() < part[0] + part[2] && part[0] < one.getX() + one.getWidth() && one.getY() < part[1] + part[3] && part[1] < one.getY() + one.getHeight())
+                    wrong.add("a part of the slots under " + one.getMessage().getString());
+
+            if (part[0] >= rx && (part[3] < 50 || part[1] + part[3] > inventory - 11 || part[1] < slots + SLOT))
+                wrong.add("no room for the list of slots: " + Arrays.toString(part));
         }
 
         var status = status(wire());

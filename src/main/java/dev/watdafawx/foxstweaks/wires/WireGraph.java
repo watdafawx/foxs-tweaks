@@ -161,6 +161,9 @@ public final class WireGraph {
             var rest = new ArrayList<>(box.nodes());
             rest.remove(node);
 
+            // Placed again it is a new one.
+            wires.replaceAll((id, wire) -> wire.withSlots(wire.slots().without(node)));
+
             if (rest.isEmpty()) {
                 boxes.remove(box.id());
                 dropWires(box.id());
@@ -299,12 +302,23 @@ public final class WireGraph {
         boxes.keySet().removeAll(gone);
         boxes.put(merged.id(), merged);
         wires.clear();
+        Map<Integer, List<UUID>> behind = new HashMap<>();
 
         for (var wire : old) {
             var from = gone.contains(wire.from()) ? merged.id() : wire.from();
             var to = gone.contains(wire.to()) ? merged.id() : wire.to();
 
             var same = from == to ? null : find(from, to, wire.kind(), wire.fromSide(), wire.toSide());
+
+            if (from != to && (gone.contains(wire.from()) || gone.contains(wire.to()))) {
+                var source = gone.contains(wire.from());
+                var nodes = members.stream().filter(b -> b.id() == (source ? wire.from() : wire.to())).flatMap(b -> b.nodes().stream()).toList();
+
+                if (same != null)
+                    same = joined(same, wire, source, behind.getOrDefault(same.id(), List.of()), nodes);
+
+                behind.computeIfAbsent(same != null ? same.id() : wire.id(), id -> new ArrayList<>()).addAll(nodes);
+            }
 
             if (from != to && same == null) {
                 wires.put(wire.id(), wire.withEnds(wire.id(), from, to));
@@ -317,6 +331,25 @@ public final class WireGraph {
         }
 
         revision++;
+    }
+
+    /** Two wires become one. If they use different slots of the blocks that are in one box now, each block keeps what it had. */
+    private Wire joined(Wire first, Wire second, boolean source, List<UUID> firsts, List<UUID> seconds) {
+        List<SlotRules.Rule> a = first.slots().at(source), b = second.slots().at(source);
+
+        if (a.equals(b))
+            return first;
+
+        var both = new ArrayList<>(SlotRules.pinned(a, firsts));
+        both.addAll(SlotRules.pinned(b, seconds));
+
+        // Too many, or blocks of another network, which are not known here: the first wire counts, as for all its settings.
+        if (both.size() > SlotRules.MOST || firsts.isEmpty())
+            return first;
+
+        var joined = first.withSlots(first.slots().with(source, both));
+        wires.put(joined.id(), joined);
+        return joined;
     }
 
     // ---- boxes of linked networks
