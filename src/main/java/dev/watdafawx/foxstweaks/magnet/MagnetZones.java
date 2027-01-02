@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -30,7 +31,8 @@ public final class MagnetZones extends SavedData {
     public static final int MAX_PER_PLAYER = 32;
     public static final int MAX_SIZE = 512;
 
-    public record Zone(UUID owner, ResourceKey<Level> dimension, BlockPos min, BlockPos max, boolean everyone, String name) {
+    /** {@code number} is what an unnamed zone is called by: its owner's, given once, so that no change to a zone moves it in the list. */
+    public record Zone(UUID owner, ResourceKey<Level> dimension, BlockPos min, BlockPos max, boolean everyone, String name, int number) {
         public static final int NAME = 24;
         static final Codec<Zone> CODEC = RecordCodecBuilder.create(i -> i.group(
                 UUIDUtil.CODEC.fieldOf("owner").forGetter(Zone::owner),
@@ -38,7 +40,8 @@ public final class MagnetZones extends SavedData {
                 BlockPos.CODEC.fieldOf("min").forGetter(Zone::min),
                 BlockPos.CODEC.fieldOf("max").forGetter(Zone::max),
                 Codec.BOOL.fieldOf("everyone").forGetter(Zone::everyone),
-                Codec.STRING.optionalFieldOf("name", "").forGetter(Zone::name)
+                Codec.STRING.optionalFieldOf("name", "").forGetter(Zone::name),
+                Codec.INT.optionalFieldOf("number", 0).forGetter(Zone::number)
         ).apply(i, Zone::new));
 
         public static final StreamCodec<RegistryFriendlyByteBuf, Zone> STREAM_CODEC = ByteBufCodecs.fromCodecWithRegistries(CODEC);
@@ -47,19 +50,23 @@ public final class MagnetZones extends SavedData {
             BlockPos min = BlockPos.min(a, b);
             BlockPos max = BlockPos.max(a, b);
             max = new BlockPos(Math.min(max.getX(), min.getX() + MAX_SIZE - 1), max.getY(), Math.min(max.getZ(), min.getZ() + MAX_SIZE - 1));
-            return new Zone(owner, dimension, min, max, everyone, "");
+            return new Zone(owner, dimension, min, max, everyone, "", 0);
         }
 
         public Zone between(BlockPos min, BlockPos max) {
-            return new Zone(owner, dimension, min, max, everyone, name);
+            return new Zone(owner, dimension, min, max, everyone, name, number);
         }
 
         public Zone forEveryone(boolean everyone) {
-            return new Zone(owner, dimension, min, max, everyone, name);
+            return new Zone(owner, dimension, min, max, everyone, name, number);
         }
 
         public Zone named(String name) {
-            return new Zone(owner, dimension, min, max, everyone, name.length() > NAME ? name.substring(0, NAME) : name);
+            return new Zone(owner, dimension, min, max, everyone, name.length() > NAME ? name.substring(0, NAME) : name, number);
+        }
+
+        public Zone numbered(int number) {
+            return new Zone(owner, dimension, min, max, everyone, name, number);
         }
 
         /** Width, height and depth, as "7x5x7". */
@@ -86,7 +93,8 @@ public final class MagnetZones extends SavedData {
 
     private static MagnetZones load(CompoundTag tag, HolderLookup.Provider registries) {
         MagnetZones data = new MagnetZones();
-        Zone.CODEC.listOf().parse(NbtOps.INSTANCE, tag.get("zones")).result().ifPresent(data.zones::addAll);
+        // Added one by one: zones saved before they had numbers get theirs here.
+        Zone.CODEC.listOf().parse(NbtOps.INSTANCE, tag.get("zones")).result().ifPresent(list -> list.forEach(z -> data.zones.add(data.withNumber(z))));
         MagnetBlocker.CODEC.listOf().parse(NbtOps.INSTANCE, tag.get("blockers")).result()
                 .ifPresent(list -> list.forEach(d -> data.blockers.put(d.at(), d)));
         return data;
@@ -148,9 +156,22 @@ public final class MagnetZones extends SavedData {
         if (zones.stream().filter(z -> z.owner().equals(zone.owner())).count() >= MAX_PER_PLAYER)
             return false;
 
-        zones.add(zone);
+        zones.add(withNumber(zone));
         setDirty();
         return true;
+    }
+
+    /** The zone with its own number if its owner has no other of that one, else with the lowest free one. */
+    private Zone withNumber(Zone zone) {
+        var taken = zones.stream().filter(z -> z.owner().equals(zone.owner())).mapToInt(Zone::number).boxed().collect(Collectors.toSet());
+        if (zone.number() > 0 && !taken.contains(zone.number()))
+            return zone;
+
+        int free = 1;
+        while (taken.contains(free))
+            free++;
+
+        return zone.numbered(free);
     }
 
     /** Owners remove their own zones; operators any. */

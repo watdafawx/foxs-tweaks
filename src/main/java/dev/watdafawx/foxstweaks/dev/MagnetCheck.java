@@ -307,14 +307,22 @@ public final class MagnetCheck {
             STEPS.told(MagnetNetwork.State.class);
         });
         STEPS.send(2, () -> new MagnetNetwork.EditZone(false, false, new MagnetZones.Zone(new java.util.UUID(1, 1), net.minecraft.world.level.Level.OVERWORLD,
-                home.offset(10, 0, 0), home.offset(14, 2, 4), false, "Farm")));
+                home.offset(10, 0, 0), home.offset(14, 2, 4), false, "Farm", 0)));
         onServer(2, p -> {
             var zones = MagnetZones.get(p.server).visibleTo(p.getUUID());
             var told = STEPS.told(MagnetNetwork.State.class);
             check("menu: a new zone belongs to who sent it, and comes back", zones.size() == 1 && zones.getFirst().owner().equals(p.getUUID())
                     && zones.getFirst().name().equals("Farm") && told.size() == 1 && told.getFirst().zones().equals(zones),
                     zones + " " + told);
-            zones.forEach(z -> MagnetZones.get(p.server).remove(z, p.getUUID(), false));
+            var data = MagnetZones.get(p.server);
+            var first = zones.getFirst();
+            data.add(MagnetZones.Zone.of(p.getUUID(), p.level().dimension(), first.min(), first.max(), false));
+            // A change is the zone taken out and put back: its number has to come with it.
+            data.remove(first, p.getUUID(), false);
+            data.add(first.forEveryone(true));
+            var numbers = data.visibleTo(p.getUUID()).stream().map(z -> z.number() + (z.everyone() ? "!" : "")).sorted().toList();
+            check("zones: numbered, and a changed one keeps its number", first.number() == 1 && numbers.equals(List.of("1!", "2")), numbers.toString());
+            data.visibleTo(p.getUUID()).forEach(z -> data.remove(z, p.getUUID(), false));
         });
     }
 

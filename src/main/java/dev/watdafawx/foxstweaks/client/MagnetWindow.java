@@ -50,7 +50,7 @@ public abstract class MagnetWindow extends AbstractContainerScreen<MagnetMenu> i
     static final int SIDE_W = 108, SIDE_INNER = SIDE_W - 2 * MARGIN;
     /** From here on both panels fit. */
     static final int BOTH = 430;
-    private static final int LEFT = FilterPanel.PANEL_W + FilterPanel.GAP, RIGHT = SIDE_W + FilterPanel.GAP;
+    private static final int LEFT = FilterPanel.PANEL_W + FilterPanel.GAP;
     /** Of {@link MagnetNetwork}'s AE2 states. */
     private static final int[] LINK = {0, 0xFF8C8F9B, 0xFFF0B63C, 0xFF5FD66A};
 
@@ -118,6 +118,11 @@ public abstract class MagnetWindow extends AbstractContainerScreen<MagnetMenu> i
     /** Height of the panel at the right. */
     abstract int sideHeight();
 
+    /** How wide the panel at the right is. */
+    int sideWidth() {
+        return SIDE_W;
+    }
+
     /** Adds what is above the filters. */
     abstract void initWindow(int x, int y);
 
@@ -170,7 +175,7 @@ public abstract class MagnetWindow extends AbstractContainerScreen<MagnetMenu> i
         topPos = move == null ? homeY() : move.y(homeY(), height(), height);
         // Moved over as far as an open panel needs.
         int least = panel.isOpen() ? LEFT : 0;
-        leftPos = Mth.clamp(leftPos, least, Math.max(least, width - W - (side ? RIGHT : 0)));
+        leftPos = Mth.clamp(leftPos, least, Math.max(least, width - W - (side ? sideWidth() + FilterPanel.GAP : 0)));
 
         addRenderableWidget(new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, this::theme, mode -> {
             FoxKit.PREFS.saveThemeMode(mode);
@@ -261,7 +266,7 @@ public abstract class MagnetWindow extends AbstractContainerScreen<MagnetMenu> i
         panel.drawSlots(g, height());
 
         if (side) {
-            theme.drawPanel(g, leftPos + W + FilterPanel.GAP, topPos, SIDE_W, sideHeight());
+            theme.drawPanel(g, leftPos + W + FilterPanel.GAP, topPos, sideWidth(), sideHeight());
             drawSide(g, leftPos + W + FilterPanel.GAP + MARGIN, topPos);
         }
     }
@@ -479,7 +484,7 @@ public abstract class MagnetWindow extends AbstractContainerScreen<MagnetMenu> i
     @Override
     public int[] panelBounds() {
         int from = leftPos - (panel.isOpen() ? LEFT : 0);
-        return new int[] {from, topPos, leftPos + W + (side ? RIGHT : 0) - from, height()};
+        return new int[] {from, topPos, leftPos + W + (side ? sideWidth() + FilterPanel.GAP : 0) - from, height()};
     }
 
     /** Each panel on show as x, y, width, height: the window, the filter's, the one at the right. */
@@ -489,7 +494,7 @@ public abstract class MagnetWindow extends AbstractContainerScreen<MagnetMenu> i
         if (panel.isOpen())
             all.add(new int[] {leftPos - LEFT, topPos, FilterPanel.PANEL_W, height()});
         if (side)
-            all.add(new int[] {leftPos + W + FilterPanel.GAP, topPos, SIDE_W, sideHeight()});
+            all.add(new int[] {leftPos + W + FilterPanel.GAP, topPos, sideWidth(), sideHeight()});
         return all;
     }
 

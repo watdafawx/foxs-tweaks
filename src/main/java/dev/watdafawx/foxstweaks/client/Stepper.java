@@ -29,6 +29,7 @@ final class Stepper extends AbstractWidget {
     /** Stands in for the number, which then cannot be typed. */
     private String caption;
     private boolean counting;
+    private String before = "";
     /** For client/dev/MagnetCheck, which cannot hold a key: the step of {@link #counted}, 0 for what the keyboard says. */
     static int devBy;
 
@@ -43,6 +44,12 @@ final class Stepper extends AbstractWidget {
 
     Stepper caption(String caption) {
         this.caption = caption;
+        return this;
+    }
+
+    /** Written before the number while it is not typed. */
+    Stepper before(String sign) {
+        before = sign;
         return this;
     }
 
@@ -166,7 +173,7 @@ final class Stepper extends AbstractWidget {
         }
 
         int room = width - button * 2 - 2;
-        String shown = caption != null ? caption : typed == null ? Integer.toString(value.getAsInt())
+        String shown = caption != null ? caption : typed == null ? before + value.getAsInt()
                 : typed + (System.currentTimeMillis() / 500 % 2 == 0 ? "_" : " ");
         // Too long for its place: the end of what is typed, or the number in thousands.
         while (font.width(shown) > room && typed != null)

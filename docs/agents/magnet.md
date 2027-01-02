@@ -138,7 +138,7 @@ back on break. The active AP must be loaded. Same dimension has unlimited range,
 
 Design: approved mocks, in short: everything on one page, one row of filters, panels only for what is opened. Both extend `MagnetWindow`: a window
 of 176 px like the inventory screen (magnet 195 high, Magnetar 236, which just fits 320x240) and up to two panels 2 px beside it, **the open filter at the
-left** (`FilterPanel`, 122 wide), **the device's own at the right** (108 wide: zones, or Outputs). From 430 px of screen both fit; below that opening
+left** (`FilterPanel`, 122 wide), **the device's own at the right** (108 wide for Outputs, 126 for zones: `sideWidth()`). From 430 px of screen both fit; below that opening
 one closes the other (`toggleSide`, `opening`). The window moves over as far as an open panel needs. Escape closes the panels first.
 
 - **Title line:** name (points at status and owner), the AE2 dot (green linked, gray not linked, gold offline, none without AE2), look menu, power,
@@ -169,7 +169,8 @@ one closes the other (`toggleSide`, `opening`). The window moves over as far as 
 - **Magnetar:** W H D and X Y Z steppers (`AreaEditor#steppers`), eight switches, the XP bar. Ready-made areas are on a right click on the shape button.
   The world is not dimmed once the area was changed or is outlined. The window can be dragged, a right click puts it back.
 - **Redstone mode** (`AreaEditor#redstoneArt`): gunpowder, unlit torch, lit torch, repeater, as in Modular Routers, LaserIO and Refined Storage.
-- **Zones:** a list (nearest first; everyone and remove in the row) and a page per zone behind its name. The server only adds and removes, so
+- **Zones:** a list (nearest first; everyone and remove in the row) and a page per zone behind its name. Rows are sorted by distance, then by the zone's `number` (given once per owner by `MagnetZones`, which also names
+  an unnamed one "Zone 3"). The server only adds and removes, so
   a change is remove + add (`MagnetScreen#put`), only for own zones in the current dimension; `awaited` counts the answers.
 - **Areas are shaped in the world** (`ZoneAdjuster`, for zones and the Magnetar): look at a side, scroll. A zone map and the Magnetar's
   drawings from above and from the side were dropped: a diagram says less than the box itself.

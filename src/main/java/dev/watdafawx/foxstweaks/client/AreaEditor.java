@@ -54,7 +54,7 @@ final class AreaEditor {
         BlockPos at = settings.at().pos();
         BlockPos min = at.offset(low(0), low(1), low(2));
         var start = new MagnetZones.Zone(Minecraft.getInstance().player.getUUID(), settings.at().dimension(), min,
-                min.offset(settings.size()).offset(-1, -1, -1), false, "");
+                min.offset(settings.size()).offset(-1, -1, -1), false, "", 0);
 
         ZoneAdjuster.start(start, z -> {
             MagnetBlocker next = shaped(z);

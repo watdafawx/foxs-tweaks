@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.193.7
+
+- Magnet zones: eight rows at a time, each with how far it is and which way, and unnamed ones are numbered ("Zone 3").
+- A zone's page shows its corners as a small table, and Move is its middle.
+- Fixed: changing a zone, such as making it stop everyone's magnets, moved it in the list.
+
 ## 1.193.6
 
 - The Magnet and Magnetar windows are now real inventory screens. They look the same, but everything you know from other
