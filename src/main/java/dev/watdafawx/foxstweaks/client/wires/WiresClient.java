@@ -42,6 +42,12 @@ public final class WiresClient {
             if (chart() instanceof WiresScreen screen)
                 screen.boxes(network, boxes);
         };
+        WireNetwork.onSlots = slots -> {
+            if (chart() instanceof WiresScreen screen)
+                screen.slots(slots);
+        };
+        WireNetwork.onPicking = WirePick::receive;
+        WirePick.init();
         WireNetwork.onStored = levels -> {
             if (chart() instanceof WiresScreen screen)
                 screen.stored(levels);

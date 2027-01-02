@@ -13,6 +13,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import dev.watdafawx.foxstweaks.FoxsTweaks;
+import dev.watdafawx.foxstweaks.wires.engine.SlotProbe;
 import dev.watdafawx.foxstweaks.wires.me.MeLink;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.UUIDUtil;
@@ -53,6 +54,10 @@ public final class WireNetwork {
     };
 
     public static Consumer<List<WireWheel.Stock>> onStored = levels -> {
+    };
+    public static Consumer<SlotView.Slots> onSlots = slots -> {
+    };
+    public static Consumer<SlotView.Picking> onPicking = picking -> {
     };
     public static Consumer<WireWheel.Menu> onMenu = menu -> {
     };
@@ -208,12 +213,14 @@ public final class WireNetwork {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("4").optional();
+        var registrar = event.registrar("5").optional();
         toServer(registrar, Request.TYPE, Request.CODEC, WireNetwork::handle);
         toServer(registrar, Edit.TYPE, Edit.CODEC, WireNetwork::handle);
         toServer(registrar, Manage.TYPE, Manage.CODEC, WireNetwork::handle);
         toServer(registrar, Browse.TYPE, Browse.CODEC, WireNetwork::handle);
         toServer(registrar, AskStored.TYPE, AskStored.CODEC, WireNetwork::handle);
+        toServer(registrar, SlotView.Ask.TYPE, SlotView.Ask.CODEC, WireNetwork::handle);
+        toServer(registrar, SlotView.Pick.TYPE, SlotView.Pick.CODEC, WireNetwork::handle);
         toServer(registrar, WireView.Choose.TYPE, WireView.Choose.CODEC, WireHand::handle);
         toServer(registrar, WireWheel.Pull.TYPE, WireWheel.Pull.CODEC, WireHand::handle);
         toServer(registrar, WireWheel.Act.TYPE, WireWheel.Act.CODEC, WireHand::handle);
@@ -225,6 +232,8 @@ public final class WireNetwork {
         registrar.playToClient(Networks.TYPE, Networks.CODEC, (payload, context) -> context.enqueueWork(() -> onNetworks.accept(payload)));
         registrar.playToClient(Boxes.TYPE, Boxes.CODEC, (payload, context) -> context.enqueueWork(() -> onBoxes.accept(payload.network(), payload.boxes())));
         registrar.playToClient(Stored.TYPE, Stored.CODEC, (payload, context) -> context.enqueueWork(() -> onStored.accept(payload.levels())));
+        registrar.playToClient(SlotView.Picking.TYPE, SlotView.Picking.CODEC, (payload, context) -> context.enqueueWork(() -> onPicking.accept(payload)));
+        registrar.playToClient(SlotView.Slots.TYPE, SlotView.Slots.CODEC, (payload, context) -> context.enqueueWork(() -> onSlots.accept(payload)));
         registrar.playToClient(Notice.TYPE, Notice.CODEC, (payload, context) -> context.enqueueWork(() -> onNotice.accept(payload.text())));
     }
 
@@ -285,6 +294,24 @@ public final class WireNetwork {
         send(player, new Stored(Tier.UPGRADES.stream().map(tier -> WireManage.stored(me, tier)).toList()));
     }
 
+    public static void handle(ServerPlayer player, SlotView.Pick payload) {
+        var net = WireStore.get(player.server).net(payload.of().network());
+        var wire = net == null || !WireAccess.canEdit(net, player) ? null : net.graph.wires().get(payload.of().wire());
+
+        if (wire != null && wire.kind() == Kind.ITEM && WireManage.usable(player, net, wire.from()) == null && WireManage.usable(player, net, wire.to()) == null)
+            SlotProbe.pick(player, net, wire, payload.of());
+        else
+            send(player, new SlotView.Picking(payload.of(), -1, List.of(), List.of()));
+    }
+
+    public static void handle(ServerPlayer player, SlotView.Ask payload) {
+        var net = WireStore.get(player.server).net(payload.network());
+        var wire = net == null || !WireAccess.canEdit(net, player) ? null : net.graph.wires().get(payload.wire());
+
+        if (wire != null && wire.kind() == Kind.ITEM && WireManage.usable(player, net, wire.from()) == null && WireManage.usable(player, net, wire.to()) == null)
+            send(player, SlotProbe.answer(player, net, wire, payload));
+    }
+
     private static void answer(ServerPlayer player, int number, @Nullable Component refused) {
         if (refused != null)
             tell(player, refused);
@@ -306,7 +333,7 @@ public final class WireNetwork {
         WireHub.show(player, net != null ? net : store.current(player), true, 0);
     }
 
-    static void send(ServerPlayer player, CustomPacketPayload payload) {
+    public static void send(ServerPlayer player, CustomPacketPayload payload) {
         if (player.connection != null && player.connection.hasChannel(payload.type()))
             PacketDistributor.sendToPlayer(player, payload);
     }

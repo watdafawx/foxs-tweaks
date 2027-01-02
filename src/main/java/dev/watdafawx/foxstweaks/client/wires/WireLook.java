@@ -192,7 +192,7 @@ final class WireLook {
     /** Nothing gets through, and only the player can change that. */
     static boolean problem(Status status) {
         return switch (status) {
-            case FULL, UNLOADED, PAUSED, NO_PATTERN, MISSING, NO_CPU, CANCELLED -> true;
+            case FULL, UNLOADED, PAUSED, SLOT_GONE, NO_PATTERN, MISSING, NO_CPU, CANCELLED -> true;
             default -> false;
         };
     }
@@ -231,6 +231,9 @@ final class WireLook {
         if (status == Status.MISSING && data.missing().containsKey(wire.id()))
             return text("now.missing_what", data.missing().get(wire.id()));
 
+        if (status == Status.SLOT_GONE && data.missing().containsKey(wire.id()))
+            return text("now.slot_gone_what", data.missing().get(wire.id()));
+
         if (status == Status.PAUSED)
             for (var end : List.of(wire.from(), wire.to())) {
                 var linked = graph.linked().get(end);
@@ -250,7 +253,7 @@ final class WireLook {
             return null;
 
         var own = still(line.kind(), status);
-        var says = line.doing().why().map(why -> text("now.missing_what", why)).orElseGet(() -> text("now." + (own != null ? own : lower(status))));
+        var says = line.doing().why().map(why -> text(status == Status.SLOT_GONE ? "now.slot_gone_what" : "now.missing_what", why)).orElseGet(() -> text("now." + (own != null ? own : lower(status))));
         return problem(status) ? Component.literal("! ").append(says).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD) : says.withStyle(ChatFormatting.GRAY);
     }
 

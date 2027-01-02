@@ -10,6 +10,7 @@ import com.mojang.logging.LogUtils;
 
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.NodeRef;
+import dev.watdafawx.foxstweaks.wires.SlotRules;
 import dev.watdafawx.foxstweaks.wires.carry.Carrier;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -101,7 +102,14 @@ final class Transit extends SavedData {
 
         var what = Carrier.of(kind.get()).load(row.get("stack"), registries);
         var side = Optional.ofNullable(Direction.byName(row.getString("side")));
-        return what.isEmpty() ? null : new Pending(new Endpoint(node.get(), kind.get(), side), what.get(), row.getInt("count"));
+        // Written without one that fits, it would land in any slot.
+        var rules = row.contains("slots") ? SlotRules.LIST.parse(NbtOps.INSTANCE, row.get("slots")).result() : Optional.<List<SlotRules.Rule>>empty();
+
+        if (what.isEmpty() || row.contains("slots") && rules.isEmpty())
+            return null;
+
+        var pick = rules.map(r -> new SlotPick(node.get(), side, r, false)).orElse(null);
+        return new Pending(new Endpoint(node.get(), kind.get(), side, pick), what.get(), row.getInt("count"));
     }
 
     @Override
@@ -114,6 +122,10 @@ final class Transit extends SavedData {
             row.putString("kind", p.target.kind.name());
             p.target.side.ifPresent(side -> row.putString("side", side.getName()));
             row.putInt("count", p.count);
+
+            if (p.target.pick != null)
+                row.put("slots", SlotRules.LIST.encodeStart(NbtOps.INSTANCE, p.target.pick.rules).getOrThrow());
+
             row.put("stack", Carrier.of(p.target.kind).save(p.what, registries));
             rows.add(row);
         }

@@ -11,6 +11,7 @@ import org.jetbrains.annotations.Nullable;
 
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.NodeRef;
+import dev.watdafawx.foxstweaks.wires.SlotRules;
 import dev.watdafawx.foxstweaks.wires.carry.Carrier;
 import dev.watdafawx.foxstweaks.wires.carry.Store;
 import dev.watdafawx.foxstweaks.wires.me.MeCraft;
@@ -71,7 +72,15 @@ final class Endpoint {
     /** From below a furnace shows its result first, then the bucket and the fuel, which are to stay. */
     boolean furnace;
 
+    /** Only some of its slots, see {@link SlotRules}. Null for nearly all. */
+    final @Nullable SlotPick pick;
+
     Endpoint(NodeRef node, Kind kind, Optional<Direction> side) {
+        this(node, kind, side, null);
+    }
+
+    Endpoint(NodeRef node, Kind kind, Optional<Direction> side, @Nullable SlotPick pick) {
+        this.pick = pick;
         this.node = node;
         this.kind = kind;
         this.side = side;
@@ -103,6 +112,16 @@ final class Endpoint {
 
         if (world == null || !world.hasChunkAt(node.pos()))
             return false;
+
+        if (pick != null) {
+            if (node.storageNetwork())
+                pick.none(world);
+            else
+                pick.open(world);
+
+            stores.add(pick);
+            return true;
+        }
 
         // Without an addon ME storage holds no power: the block is asked itself then.
         if (node.storageNetwork() && (kind != Kind.ENERGY || APPFLUX)) {

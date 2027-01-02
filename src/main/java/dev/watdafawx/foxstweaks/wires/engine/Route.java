@@ -3,9 +3,11 @@ package dev.watdafawx.foxstweaks.wires.engine;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.jetbrains.annotations.Nullable;
@@ -13,6 +15,7 @@ import org.jetbrains.annotations.Nullable;
 import dev.watdafawx.foxstweaks.ServerConfig;
 import dev.watdafawx.foxstweaks.wires.Kind;
 import dev.watdafawx.foxstweaks.wires.NodeRef;
+import dev.watdafawx.foxstweaks.wires.SlotRules;
 import dev.watdafawx.foxstweaks.wires.Split;
 import dev.watdafawx.foxstweaks.wires.Status;
 import dev.watdafawx.foxstweaks.wires.Tier;
@@ -34,6 +37,8 @@ final class Route {
     int wake, delay = 1;
     /** It was its turn, but there was no time left in that tick. */
     boolean late;
+    /** Whether the last operation moved anything; its status may be about something else. */
+    boolean worked;
     Status last;
     /** What is missing for crafting, and the same as it was last told. */
     @Nullable Component missing, told;
@@ -49,6 +54,8 @@ final class Route {
     private final boolean counts;
     /** More power than one call can move: it takes several. */
     private final boolean huge;
+    /** It uses chosen slots, which can be gone. */
+    private final boolean picks;
     /** Where the turns are, for round robin and what an even share leaves over. */
     private int cursor;
 
@@ -74,8 +81,12 @@ final class Route {
         filter = new Filter(wire, carrier);
         sources = new ArrayList<>();
         // Two nodes cannot be on one block, but it must not count twice even so.
-        endpoints(from, wire.fromSide()).stream().filter(e -> sources.stream().noneMatch(e::sameBlock)).forEach(sources::add);
-        targets = endpoints(to, wire.toSide());
+        endpoints(from, wire.fromSide(), true).stream().filter(e -> sources.stream().noneMatch(e::sameBlock)).forEach(sources::add);
+        targets = endpoints(to, wire.toSide(), false);
+        picks = !wire.slots().isEmpty();
+
+        if (picks)
+            filter.asked = asked();
 
         for (var type : filter.stocked())
             stocks.put(type, carrier.id(type));
@@ -84,8 +95,25 @@ final class Route {
         huge = wire.kind() == Kind.ENERGY && wire.pace().batch(tier, wire.kind()) > Integer.MAX_VALUE;
     }
 
-    private List<Endpoint> endpoints(List<NodeRef> nodes, Optional<Direction> side) {
-        return nodes.stream().map(n -> new Endpoint(n, wire.kind(), side)).toList();
+    private List<Endpoint> endpoints(List<NodeRef> nodes, Optional<Direction> side, boolean source) {
+        var rules = wire.slots().at(source);
+        return nodes.stream().map(n -> new Endpoint(n, wire.kind(), side, SlotRules.limits(rules, n.id()) ? new SlotPick(n, side, rules, source) : null)).toList();
+    }
+
+    /** All the targets take, or null when one of them takes anything. */
+    private @Nullable Set<Object> asked() {
+        var all = new LinkedHashSet<>();
+
+        for (var target : targets) {
+            var named = target.pick == null ? null : target.pick.named();
+
+            if (named == null)
+                return null;
+
+            all.addAll(named);
+        }
+
+        return all;
     }
 
     int interval() {
@@ -93,6 +121,26 @@ final class Route {
     }
 
     Status move(MinecraftServer server) {
+        var status = operate(server);
+        worked = status == Status.MOVING;
+        return picks ? checked(status) : status;
+    }
+
+    /** A chosen slot that is gone is said in any case: what the others do would hide it. */
+    private Status checked(Status status) {
+        targets();
+
+        for (var ends : List.of(sources, targets))
+            for (var end : ends)
+                if (end.pick != null && end.pick.broken != null) {
+                    missing = end.pick.broken;
+                    return Status.SLOT_GONE;
+                }
+
+        return status;
+    }
+
+    private Status operate(MinecraftServer server) {
         this.server = server;
         limit = wire.pace().batch(tier, wire.kind());
         moved = calls = 0;

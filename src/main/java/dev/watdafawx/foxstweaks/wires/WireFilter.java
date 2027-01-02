@@ -157,7 +157,7 @@ public final class WireFilter {
     }
 
     /** That id in full, or null when it is none. Whether there is such a thing is another matter: its mod may be back tomorrow. */
-    private static @Nullable String clean(String id) {
+    static @Nullable String clean(String id) {
         if (id.isEmpty() || id.length() > LENGTH)
             return null;
 

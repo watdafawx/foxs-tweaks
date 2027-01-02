@@ -326,6 +326,12 @@ public final class WireHand {
         return level == player.level() && level.mayInteract(player, pos) && player.mayUseItemAt(pos, face, tool(player));
     }
 
+    /** Whether that player could open the block if they stood before it: spawn protection, locks and claims. Not for a wire, only to look in. */
+    public static boolean mayOpen(ServerPlayer player, ServerLevel level, BlockPos pos) {
+        return level == player.level() && level.mayInteract(player, pos) && (!(level.getBlockEntity(pos) instanceof net.minecraft.world.level.block.entity.BaseContainerBlockEntity box) || box.canOpen(player))
+                && clickAllowed(player, pos, Direction.UP, ItemStack.EMPTY);
+    }
+
     /** What claim mods say to a click with the tool there, also while the player holds something else. */
     static boolean clickAllowed(ServerPlayer player, BlockPos pos, Direction face, ItemStack tool) {
         var click = new PlayerInteractEvent.RightClickBlock(player, InteractionHand.MAIN_HAND, pos, new BlockHitResult(Vec3.atCenterOf(pos), face, pos, false)) {

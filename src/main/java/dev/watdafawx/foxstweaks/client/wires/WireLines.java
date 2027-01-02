@@ -489,7 +489,7 @@ public final class WireLines {
         return switch (line.doing().status()) {
             case MOVING -> WirePen.Mood.MOVING;
             case CRAFTING, CPU_BUSY -> WirePen.Mood.CRAFTING;
-            case FULL -> WirePen.Mood.FULL;
+            case FULL, SLOT_GONE -> WirePen.Mood.FULL;
             case NO_PATTERN, MISSING, NO_CPU, CANCELLED -> WirePen.Mood.NO_CRAFT;
             case OFF, PAUSED, UNLOADED -> WirePen.Mood.OFF;
             case IDLE, NOTHING_TO_MOVE, STOCKED -> WirePen.Mood.WAITING;

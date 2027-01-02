@@ -44,6 +44,8 @@ final class Filter {
     private final List<Group> groups = new ArrayList<>();
     private final List<String> tags = new ArrayList<>(), mods = new ArrayList<>();
     private Set<Object> named;
+    /** What to look for in a storage when the wire itself names nothing: what the chosen slots of its targets take. */
+    @Nullable Set<Object> asked;
     private final Map<Object, Rule> known = new IdentityHashMap<>();
     private final boolean deny;
 
@@ -112,7 +114,7 @@ final class Filter {
     /** What it names, all of its tags and mods included. Null when it only says what not to move, or nothing. */
     @Nullable Set<Object> named() {
         if (all || deny)
-            return null;
+            return asked;
 
         if (named == null) {
             named = new LinkedHashSet<>(types.keySet());

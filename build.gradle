@@ -914,6 +914,24 @@ neoForge {
             programArgument '--nogui'
         }
 
+        // Dev-only headless check of the slots an item wire uses (dev/WireSlotsCheck). run-wires-slots/mods: Mekanism. Writes
+        // foxstweaks-wire-slots-check.txt and stops the server.
+        wireSlotsCheck {
+            server()
+            gameDirectory = file('run-wires-slots')
+            systemProperty 'foxstweaks.wireSlotsCheck', 'true'
+            programArgument '--nogui'
+        }
+
+        // Dev-only headless check of chosen slots on machines that need one thing in one slot for another to work (dev/WireMachinesCheck).
+        // run-wires-machines/mods: docs/agents/wires.md. Writes foxstweaks-wire-machines-check.txt and stops the server.
+        wireMachinesCheck {
+            server()
+            gameDirectory = file('run-wires-machines')
+            systemProperty 'foxstweaks.wireMachinesCheck', 'true'
+            programArgument '--nogui'
+        }
+
         // Dev-only headless check of soul wires (dev/WireSoulsCheck). run-wires-souls/mods: Industrial Foregoing, Titanium, Industrial Foregoing Souls,
         // AE2, GuideME, Soulplied Energistics, AppliedSoul. Writes foxstweaks-wire-souls-check.txt and stops the server.
         wireSoulsCheck {
@@ -937,6 +955,13 @@ neoForge {
             client()
             gameDirectory = file('run-wires-gui')
             systemProperty 'foxstweaks.wiresShot', 'true'
+        }
+
+        // Dev-only check and screenshots of choosing slots for a wire, also in the screens of machines (client/dev/WireSlotsShot), on rig.
+        wireSlotsShot {
+            client()
+            gameDirectory = file('run-wires-gui')
+            systemProperty 'foxstweaks.wireSlotsShot', 'true'
         }
 
         // Dev-only check and screenshots of wiring in the world with the Wire Tool (client/dev/WireWorldShot), on rig.
