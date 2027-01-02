@@ -204,6 +204,20 @@ public enum WorkbenchLook {
         CYCLES.put(b, caption);
     }
 
+    /** Buttons that open a list of their values. */
+    private static final Set<AbstractButton> DROPDOWNS = Collections.newSetFromMap(new WeakHashMap<>());
+
+    /** A button whose label is the current value and whose click lists every value: it gets a down chevron. */
+    public static void dropdown(AbstractButton b) {
+        DROPDOWNS.add(b);
+    }
+
+    /** A boxed row on a page's panel, lighter than the panel in the dark theme and darker in the light one. */
+    public static void card(GuiGraphics g, int x1, int y1, int x2, int y2) {
+        g.fill(x1, y1, x2, y2, light() ? 0x14000000 : 0x16FFFFFF);
+        g.renderOutline(x1, y1, x2 - x1, y2 - y1, light() ? 0x40000000 : 0x30FFFFFF);
+    }
+
     /** The page's main action, one per page. */
     public static <T extends AbstractButton> T primary(T b) {
         PRIMARY.add(b);
@@ -232,6 +246,10 @@ public enum WorkbenchLook {
         String raw = text.getString();
         String caption = CYCLES.get(b);
         int room = b.getWidth() - 4;
+        boolean dropdown = DROPDOWNS.contains(b);
+
+        if (dropdown)
+            room -= CYCLE_W;
 
         if (caption != null) {
             room -= CYCLE_W;
@@ -242,7 +260,7 @@ public enum WorkbenchLook {
         }
 
         String s = WorkbenchUi.fit(font, raw, caption == null ? room : room - font.width(caption));
-        int left = caption == null ? b.getX() + (b.getWidth() - font.width(s)) / 2 : b.getX() + 5;
+        int left = caption == null ? b.getX() + (b.getWidth() - font.width(s) - (dropdown ? CYCLE_W : 0)) / 2 : b.getX() + 5;
 
         if (current() == VANILLA) {
             GuiKitTheme t = theme();
@@ -263,6 +281,10 @@ public enum WorkbenchLook {
             }
 
             g.drawString(font, s, left, ty, color, false);
+
+            if (dropdown)
+                chevron(g, b.getX() + b.getWidth() - 10, ty, color);
+
             return;
         }
 
@@ -275,11 +297,21 @@ public enum WorkbenchLook {
             arrows(g, b.getX() + b.getWidth() - 10, ty, 0xFFB0B0B0);
         }
 
+        if (dropdown)
+            chevron(g, b.getX() + b.getWidth() - 10, ty, color);
+
         // The label keeps its own style (the gold "Reload*") unless it had to be cut.
         if (s.equals(raw))
             g.drawString(font, text, left, ty, color, false);
         else
             g.drawString(font, s, left, ty, color, false);
+    }
+
+    private static void chevron(GuiGraphics g, int x, int y, int color) {
+        for (int i = 0; i < 3; i++) {
+            g.fill(x + i, y + 2 + i, x + i + 1, y + 3 + i, color);
+            g.fill(x + 4 - i, y + 2 + i, x + 5 - i, y + 3 + i, color);
+        }
     }
 
     /** One arrow up, one down, 5 px wide and as high as the text beside them. */

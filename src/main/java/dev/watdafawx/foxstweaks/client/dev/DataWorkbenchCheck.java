@@ -774,7 +774,7 @@ public final class DataWorkbenchCheck {
                 check("GUI " + gui + " applied", (int) mc.getWindow().getGuiScale() == gui, "scale " + mc.getWindow().getGuiScale());
                 s.devTab(0);
                 check("GUI " + gui + " inspect layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
-                shot("datawb-gui" + gui + "-inspect");
+                secondView(s, gui, "All details", "Back", "inspect-all");
                 s.devTab(1);
                 s.devSetDrops("minecraft:melon_slice", 3, 1);
                 check("GUI " + gui + " crop layout fits (item list)", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
@@ -782,6 +782,8 @@ public final class DataWorkbenchCheck {
             step(mc -> {
                 shot("datawb-gui" + gui + "-crop");
                 var s = wb(mc);
+                secondView(s, gui, "Light & yield >", "< Back", "crop-growth");
+                secondView(s, gui, "Files & reset...", "< Back", "crop-files");
                 s.devTab(2);
                 check("GUI " + gui + " recipes layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
             });
@@ -800,6 +802,7 @@ public final class DataWorkbenchCheck {
                     shot("datawb-gui" + gui + "-recipes-hover");
                 DataWorkbenchScreen.devHover(-1, -1);
                 var s = wb(mc);
+                secondView(s, gui, "Code & files", "< Back", "recipes-code");
                 s.devTab(3);
                 check("GUI " + gui + " missing layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
             });
@@ -847,6 +850,9 @@ public final class DataWorkbenchCheck {
                 var s = wb(mc);
                 check("GUI " + gui + " tags (suggest) layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
                 shot("datawb-gui" + gui + "-tags");
+                secondView(s, gui, "< Back", null, "tags-main");
+                secondView(s, gui, "Names & IDs", "Done", "tags-naming");
+                s.devTagView(true);
                 s.devTagView(false);
                 check("GUI " + gui + " tags (members) layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
                 if (gui == 2)
@@ -995,6 +1001,16 @@ public final class DataWorkbenchCheck {
             step(mc -> shot("datawb-light-" + t));
         }
 
+        // Every view of the simplified pages: GUI 3 as the mocks are drawn, light, and the smallest and a large window.
+        tour(3, true);
+        tour(3, false);
+        tour(4, false);
+        tour(2, false);
+        step(mc -> {
+            mc.options.guiScale().set(4);
+            mc.resizeDisplay();
+        });
+
         step(mc -> {
             theme(io.github.watdafawx.foxui.GuiKitTheme.Mode.AUTO);
             mc.setScreen(null);
@@ -1005,7 +1021,7 @@ public final class DataWorkbenchCheck {
         step(mc -> {
             check("small window: layout fits", wb(mc).devLayoutProblems().isEmpty(), wb(mc).devLayoutProblems().toString());
             shot("datawb-frame-small");
-            check("small window: Search entry", wb(mc).devPressNav("Search"), "no Search entry");
+            wb(mc).devPickItem();
         });
         step(mc -> {
             check("item page layout fits", wb(mc).devLayoutProblems().isEmpty(), wb(mc).devLayoutProblems().toString());
@@ -1014,7 +1030,88 @@ public final class DataWorkbenchCheck {
         });
     }
 
+    /** Lays out and photographs each view of the six simplified pages at one GUI scale and theme. */
+    private static void tour(int gui, boolean light) {
+        String tag = "tour-gui" + gui + (light ? "-light-" : "-dark-");
+        step(mc -> {
+            theme(light ? io.github.watdafawx.foxui.GuiKitTheme.Mode.LIGHT : io.github.watdafawx.foxui.GuiKitTheme.Mode.AUTO);
+            mc.setScreen(null);
+            // The workbench's own scale would override the game's.
+            DataWorkbenchPrefs.setGuiScale(0);
+            mc.options.guiScale().set(gui);
+            mc.resizeDisplay();
+        });
+        step(mc -> DataWorkbenchScreen.open(new ItemStack(Items.WHEAT_SEEDS), null));
+        step(mc -> { });
+        step(mc -> check(tag + "scale applied", (int) mc.getWindow().getGuiScale() == gui, "scale " + mc.getWindow().getGuiScale()));
+        view(tag + "inspect", mc -> wb(mc).devTab(0), null);
+        view(tag + "inspect-all", mc -> wb(mc).devPress("All details"), null);
+        view(tag + "crop", mc -> wb(mc).devTab(1), s -> s.devSetDrops("minecraft:wheat", 1, 1));
+        view(tag + "crop-soil-menu", mc -> wb(mc).devPress("Dirt (default)"), null);
+        view(tag + "crop-growth", mc -> {
+            wb(mc).devTab(0);
+            wb(mc).devTab(1);
+            wb(mc).devPress("Light & yield >");
+        }, null);
+        view(tag + "crop-files", mc -> {
+            wb(mc).devPress("< Back");
+            wb(mc).devPress("Files & reset...");
+        }, null);
+        view(tag + "crop-preview", mc -> {
+            wb(mc).devPress("< Back");
+            wb(mc).devPress("Preview drops");
+        }, null);
+        view(tag + "recipes", mc -> {
+            wb(mc).devTab(2);
+            wb(mc).devRecipeMode("item", "");
+        }, s -> s.devSelectRecipe("minecraft:bread"));
+        view(tag + "recipes-code", mc -> wb(mc).devPress("Code & files"), null);
+        view(tag + "tags", mc -> {
+            wb(mc).devTab(6);
+            wb(mc).devTagItem("minecraft:wheat_seeds", "c:seeds/wheat");
+            wb(mc).devTagView(false);
+        }, null);
+        view(tag + "tags-review", mc -> wb(mc).devPress("Review & add..."), null);
+        view(tag + "tags-naming", mc -> wb(mc).devPress("Names & IDs"), null);
+
+        if (market)
+            view(tag + "market", mc -> wb(mc).devTab(5), null);
+
+        view(tag + "broken", mc -> wb(mc).devTab(4), null);
+        view(tag + "pick-item", mc -> {
+            wb(mc).devTab(0);
+            wb(mc).devPickItem();
+        }, null);
+        step(mc -> wb(mc).devPickItem());
+    }
+
+    private static void view(String name, java.util.function.Consumer<Minecraft> open, java.util.function.Consumer<DataWorkbenchScreen> then) {
+        step(open::accept);
+        step(mc -> { });
+        step(mc -> {
+            if (then != null)
+                then.accept(wb(mc));
+        });
+        step(mc -> { });
+        step(mc -> DataWorkbenchScreen.devHover(1, 1));
+        step(mc -> {
+            var s = wb(mc);
+            check(name + " layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
+            shot("datawb-" + name);
+            DataWorkbenchScreen.devHover(-1, -1);
+        });
+    }
+
     // ---- helpers ----
+
+    /** Presses into a page's second view, checks its layout and takes it to the screenshots, then presses out again. */
+    private static void secondView(DataWorkbenchScreen s, int gui, String open, String close, String name) {
+        check("GUI " + gui + " " + name + " opens", s.devPress(open), "no button " + open);
+        check("GUI " + gui + " " + name + " layout fits", s.devLayoutProblems().isEmpty(), s.devLayoutProblems().toString());
+
+        if (close != null)
+            check("GUI " + gui + " " + name + " goes back", s.devPress(close), "no button " + close);
+    }
 
     private static Object potCrop(ServerPlayer p) {
         return p.serverLevel().getBlockEntity(pot) instanceof BotanyPotBlockEntity be ? be.getOrInvalidateCrop() : null;
@@ -1577,6 +1674,7 @@ public final class DataWorkbenchCheck {
         step(mc -> {
             var s = wb(mc);
             s.devTab(2);
+            check("9 Code & files opens", s.devPress("Code & files"), "no button");
             var mb = s.devRecipeBox();
             check("9 recipe editor exists", mb != null, "null");
             clickBox(s, mb);

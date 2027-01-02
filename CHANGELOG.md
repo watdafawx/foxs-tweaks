@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.193.11
+
+- Data Workbench: Inspect, Pot crop, Recipes, Tags, Market and Broken are much calmer. Each shows what you usually need; the rest is one click
+  further (All details, Light & yield, Files & reset, Code & files, Review & add, Names & IDs).
+- "Pick item" at the top opens the item grid. The picked item's name stands beside its icon, and the settings cog is now "Options".
+- Values you used to click through (soil, drops, output, filters, category) are now lists.
+- Pot crop: pick the block and the drops from a list, and type chances in percent. Market: type the price, any number from 1 to 64.
+- Nothing you could do before is gone.
+
 ## 1.193.9
 
 - "Pick in machine" for a block in another dimension now says so, instead of telling you to go closer.

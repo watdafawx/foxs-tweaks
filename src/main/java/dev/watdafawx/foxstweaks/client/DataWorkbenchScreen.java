@@ -62,15 +62,13 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     /** Plug-in panels ({@code client/datawb}) are tab {@code TAB_PANELS + index}, on a second tab row. */
     private static final int TAB_PANELS = 7;
     private static final int MARKET_ROW = 20;
-    private static final int[] MARKET_COUNTS = {1, 2, 4, 8, 16, 32, 64};
     private static final int MISSING_ROW = 20;
     private static final String[] MODES = {"item", "search", "changed", "added", "removed"};
     private static final String[] MODE_LABELS = {"Item", "All", "Changed", "Added", "Removed"};
     private static final int LIST_ROW = 20;
     private static final int ROW = 22;
-    /** The row of column names above the drop list. */
-    private static final int DROP_HEAD = 10;
     private static final int DROP_ROWS = 4;
+    private static final int CROP_MAIN = 0, CROP_GROWTH = 1, CROP_FILES = 2, CROP_PREVIEW = 3;
     private static final String DEFAULT_SOIL = "";
     private static final String KEEP = "<keep>";
 
@@ -202,13 +200,32 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     private Button reloadButton;
 
     // Layout, set in init.
-    private int px, pw, top, contentTop, contentBottom, leftW;
+    private int px, pw, top, contentTop, contentBottom;
     /** Height of the tool row and of the bottom bar's buttons. */
     private static final int BAR = 18;
     /** Under the tool row; the rows of a full-width well, inside its edge; where the recipe's two info lines end. */
-    private int bodyTop, lx, lw, rHeadRight;
-    private int actionBarY, bottomRightW, globalLeft, headerIconX = -1;
-    private boolean headerSub;
+    private int bodyTop, lx, lw;
+    private int actionBarY, bottomRightW, bottomLeftW, globalLeft, headerIconX = -1;
+    /** Width of the picked item's name beside its icon in the header; 0 when there is no room for it. */
+    private int headerNameW;
+    /** Where the header ends and the sidebar begins ({@link #contentTop} is lower on a page with a panel). */
+    private int navTop;
+    /** The page panel of a simplified page, see {@link #pageFrame}. */
+    private int panelX, panelY, panelW, panelH;
+    /** A small window: one title line and tighter rows. */
+    private boolean compact;
+    /** The open dropdown of the page, if any. */
+    private io.github.watdafawx.foxui.KitPopover menu;
+    /** Inspect: the full two-column listing instead of the summary. */
+    private boolean inspectAll;
+    private int cropView = CROP_MAIN;
+    /** Drop rows opened with "+ Add drop", on top of the filled ones. */
+    private int dropAdded;
+    /** Recipes: the id, source and JSON of the recipe instead of the list and its picture. */
+    private boolean recipeCode;
+    /** Tags: the view that names the target tag. ({@link #tgSuggest} is the view that reviews suggestions.) */
+    private boolean tgNaming;
+    private int tgLBottom, tgRBottom, tgLiveY, tgChipY;
     private int inspectScrollR, inspectLeftW;
     private Button saveButton, deleteButton;
 
@@ -643,6 +660,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     }
 
     private void loadEditor() {
+        dropAdded = 0;
         JsonObject b = botany();
         loadedFor = str(data, "item", "");
         preview = null;
@@ -979,6 +997,8 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
         layout();
         bottomRightW = 0;
+        bottomLeftW = 0;
+        menu = null;
         initHeader();
         initSidebar();
         initColumns();
@@ -990,12 +1010,17 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         inspectTagsButton = null;
         tgAdd = null;
         tgAll = null;
+        tgRep = null;
+        tgPickBtn = null;
 
         // A window too small for a grid column shows the grid instead of the tab while "Items" is on.
         if (gridW == 0 && gridOpen) {
             initGrid(px, pw);
             return;
         }
+
+        if (simpleTab())
+            pageFrame();
 
         if (panel() != null) {
             panel().init();
@@ -1048,125 +1073,243 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             setStatus("Hold an item, hover one in a menu, or type an item id above.", true);
     }
 
+    private static final int CROP_LABEL = 66;
+
+    private int cropPitch() {
+        return compact ? 20 : 26;
+    }
+
+    /** Right edge of the form's fields; the side buttons start 8 px further. */
+    private int cropFieldW() {
+        return Math.min(236, pw - CROP_LABEL - 102);
+    }
+
+    private int cropRowY(int row) {
+        // A little air above the drops where there is room.
+        return contentTop + 2 + row * cropPitch() + (!compact && row >= 3 ? 4 : 0);
+    }
+
+    private int dropRowCount() {
+        int used = 1;
+
+        for (int r = 0; r < DROP_ROWS; r++)
+            if (!dropRows[r][0].isBlank())
+                used = r + 1;
+
+        return Math.min(DROP_ROWS, Math.max(used, dropAdded));
+    }
+
+    private int dropRowY(int row) {
+        return cropRowY(4) + row * (compact ? 20 : 22);
+    }
+
+    private void removeDrop(int row) {
+        int count = dropRowCount();
+
+        for (int r = row; r < DROP_ROWS - 1; r++)
+            System.arraycopy(dropRows[r + 1], 0, dropRows[r], 0, 3);
+
+        dropRows[DROP_ROWS - 1][0] = "";
+        dropRows[DROP_ROWS - 1][1] = "";
+        dropRows[DROP_ROWS - 1][2] = "";
+        dropAdded = count - 1;
+        rebuildWidgets();
+    }
+
+    private void pickItemInto(String title, String current, java.util.function.Consumer<String> set) {
+        var options = new dev.watdafawx.foxstweaks.client.datawb.ItemPickerScreen.Options(title, false, false, false, false, false);
+        var start = dev.watdafawx.foxstweaks.client.datawb.ItemPickerScreen.Choice.of(current.isBlank() ? null : current, null, 1, 1);
+        minecraft.setScreen(new dev.watdafawx.foxstweaks.client.datawb.ItemPickerScreen(this, this, options, start, choice -> {
+            if (choice.item() != null)
+                set.accept(choice.item());
+
+            rebuildWidgets();
+        }));
+    }
+
+    /** The block an item places; an item that places none still names a block of the same id (wheat). */
+    private void pickedBlock(String item) {
+        ResourceLocation rl = ResourceLocation.tryParse(item);
+
+        if (rl != null && BuiltInRegistries.ITEM.get(rl) instanceof net.minecraft.world.item.BlockItem place)
+            block = BuiltInRegistries.BLOCK.getKey(place.getBlock()).toString();
+        else if (rl != null && BuiltInRegistries.BLOCK.containsKey(rl))
+            block = item;
+        else
+            setStatus(item + " places no block: type the block's id.", false);
+    }
+
+    /** A chance of 0 to 1 as it is shown, in percent. */
+    private static String percent(String chance) {
+        try {
+            return new java.math.BigDecimal(chance.trim()).movePointRight(2).setScale(4, java.math.RoundingMode.HALF_UP)
+                    .stripTrailingZeros().toPlainString() + "%";
+        } catch (NumberFormatException e) {
+            return chance;
+        }
+    }
+
+    /** What was typed as a percentage, back to 0 to 1; anything else is kept so that Save can complain about it. */
+    private static String fromPercent(String typed) {
+        String t = typed.trim();
+
+        if (t.endsWith("%"))
+            t = t.substring(0, t.length() - 1).trim();
+
+        try {
+            return new java.math.BigDecimal(t).movePointLeft(2).stripTrailingZeros().toPlainString();
+        } catch (NumberFormatException e) {
+            return typed;
+        }
+    }
+
+    private void cropSubView(int view) {
+        cropView = view;
+        infoScroll = 0;
+        rebuildWidgets();
+    }
+
     private void initCrop() {
-        leftW = Math.min(256, (int) (pw * 0.56));
         saveButton = null;
         deleteButton = null;
 
         if (botany() == null || base == null)
             return;
 
-        int x = px, y = contentTop + 14, lab = 42, w = leftW;
+        initCropBar();
+        int fx = px + CROP_LABEL, fw = cropFieldW();
+        int sx = fx + fw + 8, sw = Math.min(100, px + pw - sx);
 
-        EditBox blockBox = box(x + lab, y, w - lab - 46, block, v -> block = v, "block id");
-        addRenderableWidget(blockBox);
-        addRenderableWidget(Button.builder(Component.literal("Drops"), b -> requestPreview())
-                .bounds(x + w - 44, y, 44, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Preview what this block drops when fully grown")))
-                .build());
-        y += ROW;
+        if (cropView != CROP_MAIN) {
+            button("< Back", px, contentTop, 48, "Back to the crop", () -> cropSubView(CROP_MAIN));
 
-        addRenderableWidget(Button.builder(Component.literal(soilLabel()), b -> {
-                    soil = (soil + (hasShiftDown() ? soilOptions.size() - 1 : 1)) % soilOptions.size();
-                    b.setMessage(Component.literal(soilLabel()));
-                })
-                .bounds(x + lab, y, w - lab, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Soil the seed accepts (click cycles, Shift+click back). Tags from botanypots:soil/*")))
-                .build());
-        y += ROW;
-
-        // Evenly distribute Grow s, Light, Yield across the left column.
-        int numAvail = w - lab;
-        int lightLabW = font.width("Light") + 6;
-        int yieldLabW = font.width("Yield") + 6;
-        int boxSum = Math.max(72, numAvail - lightLabW - yieldLabW - 4);
-        int growW = Math.max(26, boxSum * 38 / 100);
-        int lightW = Math.max(22, boxSum * 28 / 100);
-        int yieldW = Math.max(24, boxSum - growW - lightW);
-        int gx = x + lab;
-        int lx = gx + growW + 2 + lightLabW;
-        int yx = lx + lightW + 2 + yieldLabW;
-        addRenderableWidget(box(gx, y, growW, grow, v -> grow = v, "s"));
-        addRenderableWidget(box(lx, y, lightW, light, v -> light = v, "0"));
-        addRenderableWidget(box(yx, y, Math.max(22, x + w - yx), yield, v -> yield = v, "1"));
-        y += ROW;
-
-        addRenderableWidget(Button.builder(Component.literal(dropsLabel()), b -> {
-                    Drops[] modes = canKeepDrops ? Drops.values() : new Drops[]{Drops.AUTO, Drops.LIST};
-                    int i = 0;
-
-                    for (int k = 0; k < modes.length; k++)
-                        if (modes[k] == drops)
-                            i = k;
-
-                    drops = modes[(i + 1) % modes.length];
-                    rebuildWidgets();
-                })
-                .bounds(x + lab, y, w - lab, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Auto = the block's own loot when fully grown. List = items you pick.")))
-                .build());
-        y += ROW;
-
-        if (drops == Drops.LIST) {
-            y += DROP_HEAD;
-
-            for (int r = 0; r < shownDropRows(); r++) {
-                final int row = r;
-                addRenderableWidget(box(x, y, w - 82, dropRows[r][0], v -> dropRows[row][0] = v, "item id"));
-                addRenderableWidget(box(x + w - 78, y, 30, dropRows[r][1], v -> dropRows[row][1] = v, "n"));
-                addRenderableWidget(box(x + w - 44, y, 44, dropRows[r][2], v -> dropRows[row][2] = v, "0-1"));
-                y += ROW;
+            if (cropView == CROP_GROWTH) {
+                addRenderableWidget(box(fx, cropRowY(1), 56, light, v -> light = v, "0"));
+                addRenderableWidget(box(fx, cropRowY(2), 56, yield, v -> yield = v, "1"));
             }
-        }
 
-        // Unified bottom bar: Output target, Reset, Delete file, Save & reload.
-        boolean permitted = data != null && data.has("permitted") && data.get("permitted").getAsBoolean();
-        int right = px + pw;
-        int ax = right;
-        int saveW = 84;
-        ax -= saveW;
-        saveButton = WorkbenchLook.primary(Button.builder(Component.literal("Save & reload"), b -> save()).bounds(ax, actionBarY, saveW, 18).build());
-        int delW = 66;
-        ax -= delW + 2;
-        deleteButton = Button.builder(Component.literal("Delete file"), b -> delete()).bounds(ax, actionBarY, delW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Remove this file from the selected output and reload (the mod's own crop comes back)")))
-                .build();
-        int resW = 42;
-        ax -= resW + 2;
-        Button reset = Button.builder(Component.literal("Reset"), b -> {
+            if (cropView == CROP_FILES) {
+                Button reset = button("Reset", px + pw - 170, contentTop, 60, "Discard edits", () -> {
                     loadEditor();
                     rebuildWidgets();
-                }).bounds(ax, actionBarY, resW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Discard edits")))
-                .build();
+                });
+                reset.active = !waiting;
+                deleteButton = button("Delete file", px + pw - 106, contentTop, 106,
+                        "Remove this file from the selected output and reload (the mod's own crop comes back)", this::delete);
+                boolean permitted = data != null && data.has("permitted") && data.get("permitted").getAsBoolean();
+                deleteButton.active = permitted && !waiting && fileInTarget();
+            }
+
+            return;
+        }
+
+        addRenderableWidget(box(fx, cropRowY(0), fw, block, v -> block = v, "block id"));
+        button("Pick block", sx, cropRowY(0), sw, "Pick the block from its item", () -> pickItemInto("Grows into", block, this::pickedBlock));
+
+        List<String> soils = new ArrayList<>();
+        int keep = soil;
+
+        for (int i = 0; i < soilOptions.size(); i++) {
+            soil = i;
+            soils.add(soilLabel());
+        }
+
+        soil = keep;
+        dropdown(fx, cropRowY(1), fw, soilLabel(), "Soil the seed accepts. Tags from botanypots:soil/*", soils, soil, i -> {
+            soil = i;
+            rebuildWidgets();
+        });
+        addRenderableWidget(box(fx, cropRowY(2), 56, grow, v -> grow = v, "s"));
+        button("Light & yield >", sx, cropRowY(2), sw, "Light level and yield of the crop", () -> cropSubView(CROP_GROWTH));
+
+        Drops[] modes = canKeepDrops ? Drops.values() : new Drops[]{Drops.AUTO, Drops.LIST};
+        List<String> dropModes = new ArrayList<>();
+        Drops now = drops;
+
+        for (Drops m : modes) {
+            drops = m;
+            dropModes.add(dropsLabel());
+        }
+
+        drops = now;
+        dropdown(fx, cropRowY(3), Math.min(132, fw), dropsLabel(), "Auto = the block's own loot when fully grown. List = items you pick.",
+                dropModes, List.of(modes).indexOf(drops), i -> {
+                    drops = modes[i];
+                    rebuildWidgets();
+                });
+        button("Use block drops", sx, cropRowY(3), sw, "Drop what the block drops when fully grown", () -> {
+            drops = Drops.AUTO;
+            rebuildWidgets();
+        }).active = drops != Drops.AUTO;
+
+        int shown = drops == Drops.LIST ? dropRowCount() : 0;
+
+        for (int r = 0; r < shown; r++) {
+            final int row = r;
+            int y = dropRowY(r);
+            String item = dropRows[r][0];
+            int[] c = dropColumns();
+            button(item.isBlank() ? "Pick item" : itemName(item), px + 20, y, c[0] - px - 24, item.isBlank() ? "Pick the dropped item" : item,
+                    () -> pickItemInto("Dropped item", dropRows[row][0], v -> dropRows[row][0] = v));
+            addRenderableWidget(box(c[1], y, 30, dropRows[r][1], v -> dropRows[row][1] = v, "n"));
+            EditBox chance = box(c[3], y, 44, percent(dropRows[r][2]), v -> dropRows[row][2] = fromPercent(v), "100%");
+            chance.setTooltip(tooltip("Chance of this drop, in percent"));
+            addRenderableWidget(chance);
+            button("X", px + pw - 20, y, 20, "Take this drop out", () -> removeDrop(row));
+        }
+
+        // Under the drop rows.
+        int y = drops == Drops.LIST ? dropRowY(shown) : cropRowY(4);
+        int x = px;
+
+        if (drops == Drops.LIST) {
+            Button add = button("+ Add drop", x, y, 74, "Another drop row (four at most)", () -> {
+                dropAdded = dropRowCount() + 1;
+                rebuildWidgets();
+            });
+            add.active = shown < DROP_ROWS;
+            x += 76;
+        }
+
+        button("Preview drops", x, y, 84, "Preview what this block drops when fully grown", () -> {
+            if (block.isBlank()) {
+                setStatus("Set what it grows into first.", false);
+                return;
+            }
+
+            requestPreview();
+            cropSubView(CROP_PREVIEW);
+        });
+        button("Files & reset...", px + pw - 100, y, 100, "Where the crop is written, Reset and Delete file", () -> cropSubView(CROP_FILES));
+    }
+
+    /** Of a drop row: where "Count", its box, "Chance" and its box start. */
+    private int[] dropColumns() {
+        int chance = px + pw - 20 - 4 - 44;
+        int chanceLabel = chance - font.width("Chance") - 4;
+        int count = chanceLabel - 36;
+        return new int[]{count - font.width("Count") - 4, count, chanceLabel, chance};
+    }
+
+    /** Output on the left, Save on the right: on the crop page and all its sub-views. */
+    private void initCropBar() {
+        boolean permitted = data != null && data.has("permitted") && data.get("permitted").getAsBoolean();
 
         if (!targets().isEmpty()) {
-            int outW = Math.min(72, Math.max(52, font.width(targetLabel()) + 10));
-            ax -= outW + 2;
-            Button out = Button.builder(Component.literal(fit(targetLabel(), outW - 6)), b -> {
-                        target = (target + 1) % targets().size();
-                        pickedTarget = str(targets().get(target).getAsJsonObject(), "id", null);
-                        rebuildWidgets();
-                    })
-                    .bounds(ax, actionBarY, outW, 18)
-                    .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(targetHint())))
-                    .build();
-            out.active = targets().size() > 1;
-            addRenderableWidget(out);
+            outputDropdown(px, actionBarY, 76, targets(), currentTarget(), targetHint().replace(" Click to change.", ""), i -> {
+                target = i;
+                pickedTarget = str(targets().get(target).getAsJsonObject(), "id", null);
+                rebuildWidgets();
+            });
+            bottomLeftW = 82;
         }
 
+        saveButton = WorkbenchLook.primary(button("Save & reload", px + pw - 96, actionBarY, 96,
+                permitted ? null : "Needs op (permission level from the server config)", this::save));
         saveButton.active = permitted && !waiting;
-        deleteButton.active = permitted && !waiting && fileInTarget();
-
-        if (!permitted) {
-            saveButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Needs op (permission level from the server config)")));
-        }
-
-        addRenderableWidget(saveButton);
-        addRenderableWidget(deleteButton);
-        addRenderableWidget(reset);
-        bottomRightW = right - ax + 4;
+        bottomRightW = 100;
     }
+
 
     /** The first of these hints that fits in the box; the last one when none does. */
     private String hintFor(EditBox box, String... hints) {
@@ -1178,20 +1321,6 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     }
 
     /** Drop rows that fit under the form at this GUI scale (block, soil, grow, drops = 4 rows besides + section header). */
-    private int shownDropRows() {
-        int free = (contentBottom + 2 - (contentTop + 14) - DROP_HEAD) / ROW - 4;
-        return Math.max(1, Math.min(DROP_ROWS, free));
-    }
-
-    private int hiddenDropRows() {
-        int hidden = 0;
-
-        for (int r = shownDropRows(); r < DROP_ROWS; r++)
-            if (!dropRows[r][0].isBlank())
-                hidden++;
-
-        return hidden;
-    }
 
     private EditBox box(int x, int y, int w, String value, java.util.function.Consumer<String> set, String hint) {
         EditBox box = new KitEditBox(WorkbenchLook::theme, font, x, y, w, 18, Component.literal(hint));
@@ -1235,8 +1364,14 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     private void setTab(int t) {
         gridOpen = false;
 
-        if (tab != t)
+        if (tab != t) {
             clearStatus();
+            inspectAll = false;
+            cropView = CROP_MAIN;
+            recipeCode = false;
+            tgNaming = false;
+            tgSuggest = false;
+        }
 
         tab = t;
         lastTab = t;
@@ -1527,8 +1662,11 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
         if (save)
             recipeAction(DataWorkbenchNetwork.SAVE_RECIPE);
-        else
+        else {
+            // Applied but not written: show the JSON that now differs.
+            recipeCode = true;
             rebuildWidgets();
+        }
     }
 
     /** Recipes changed behind the tab's back (a removal rule was saved or deleted): drop cached lists. */
@@ -1554,35 +1692,26 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         recipeIdField = "kubejs:workbench/" + rl.getPath();
         recipeText = "{\n  \"type\": \"minecraft:crafting_shaped\",\n  \"category\": \"misc\",\n  \"pattern\": [\n    \"##\",\n    \"##\"\n  ],\n"
                 + "  \"key\": {\n    \"#\": { \"item\": \"minecraft:oak_planks\" }\n  },\n  \"result\": { \"id\": \"" + result + "\", \"count\": 1 }\n}";
+        recipeCode = true;
         setStatus("New recipe: edit the JSON and the id, then Save.", true);
         rebuildWidgets();
     }
 
     private void initRecipes() {
-        int split = Math.max(132, Math.min(230, (int) (pw * 0.40)));
+        int split = Math.max(132, Math.min(230, (int) (pw * 0.46)));
         listX = lx;
         listW = split - 4;
         rx = px + split + 6;
         rw = pw - split - 6;
         listTop = bodyTop + 2;
-        var modes = new Button[MODES.length];
 
-        for (int i = 0; i < MODES.length; i++) {
-            String m = MODES[i];
-            Button b = Button.builder(Component.literal(MODE_LABELS[i]), x -> setMode(m))
-                    .bounds(0, 0, font.width(MODE_LABELS[i]) + 8, BAR)
-                    .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(switch (m) {
-                        case "item" -> "Recipes making or using the inspected item";
-                        case "search" -> "Every recipe (filtered by the search box)";
-                        case "changed" -> "Recipes a script changed after loading (live differs from the file)";
-                        case "added" -> "Recipes with no file: added by scripts or code";
-                        default -> "Recipe files that are not loaded: removed by a script, or conditions off";
-                    })))
-                    .build();
-            WorkbenchLook.picked(b, m.equals(mode));
-            modes[i] = b;
-        }
+        if (recipeCode)
+            initRecipeCode();
+        else
+            initRecipeList();
+    }
 
+    private void initRecipeList() {
         EditBox search = new KitEditBox(WorkbenchLook::theme, font, 0, 0, 60, BAR, Component.literal("Search"));
         search.setMaxLength(100);
         SearchWords.paged(search, "recipes", () -> names(listRows(), "id", "type", "result"));
@@ -1593,55 +1722,81 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
                 queryTicks = 8;
             }
         });
-        Button rules = Button.builder(Component.literal("Rules"), b -> minecraft.setScreen(new dev.watdafawx.foxstweaks.client.datawb.RemovalRulesScreen(this)))
-                .bounds(0, 0, fitW("Rules"), BAR)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Removal rules: remove every recipe by output, input, type, mod or id")))
-                .build();
-        Button fresh = Button.builder(Component.literal("+ New"), b -> minecraft.setScreen(new dev.watdafawx.foxstweaks.client.datawb.RecipeTemplateScreen(this)))
-                .bounds(0, 0, fitW("+ New"), BAR)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("New recipe: copy one of any recipe type and edit it visually")))
-                .build();
-        addTools(search, null, modes[0], modes[1], modes[2], modes[3], modes[4], null, rules, fresh);
-        search.setHint(Component.literal(hintFor(search, "search id, type, result", "id, type, result", "search")).withStyle(ChatFormatting.DARK_GRAY));
+        boolean item = mode.equals("item");
+        Button scope = dropdown(0, 0, cycleW("", "All recipes"), item ? "This item" : "All recipes",
+                "This item: recipes making or using the inspected item. All recipes: every recipe (filtered by the search box).",
+                List.of("This item", "All recipes"), item ? 0 : 1, i -> setMode(i == 0 ? "item" : "search"));
+        int state = Math.max(0, List.of("changed", "added", "removed").indexOf(mode) + 1);
+        List<String> states = List.of("All states", "Changed", "Added", "Removed");
+        Button states_ = dropdown(0, 0, cycleW("", "All states"), states.get(state),
+                "Changed: a script changed the recipe after loading. Added: no file, made by a script or code. "
+                        + "Removed: the file is there but not loaded.",
+                states, state, i -> setMode(i == 0 ? mode.equals("item") ? "item" : "search" : MODES[i + 1]));
+        Button rules = button("Rules", 0, 0, fitW("Rules"), "Removal rules: remove every recipe by output, input, type, mod or id",
+                () -> minecraft.setScreen(new dev.watdafawx.foxstweaks.client.datawb.RemovalRulesScreen(this)));
+        Button fresh = button("+ New", 0, 0, fitW("+ New"), "New recipe: copy one of any recipe type and edit it visually",
+                () -> minecraft.setScreen(new dev.watdafawx.foxstweaks.client.datawb.RecipeTemplateScreen(this)));
+        placeTools(search, scope, states_, rules, fresh);
+        addRenderableWidget(search);
+        search.setHint(Component.literal(hintFor(search, "search recipes...", "search id, type", "search")).withStyle(ChatFormatting.DARK_GRAY));
 
-        // Right pane: info lines with the views at their right, the id, the editor.
-        scriptsY = bodyTop + 22;
-        int ry = bodyTop + 33;
-        EditBox idBox = new KitEditBox(WorkbenchLook::theme, font, rx, ry, rw, BAR, Component.literal("Recipe id"));
+        // The picked recipe's actions, under its picture.
+        boolean permitted = rPermitted();
+        int bx = rx + 6, bw = (rw - 14) / 2;
+        int y = recipeButtonsY();
+        Button visual = WorkbenchLook.primary(button("Edit visually", bx, y, bw,
+                "Edit this recipe on its slot layout (click a slot to change it)", this::openStudio));
+        visual.active = studioJson() != null;
+        button("Code & files", bx + bw + 2, y, bw, "The recipe's id and JSON, the live and file versions, and where it is written", () -> {
+            recipeCode = true;
+            rebuildWidgets();
+        });
+        y += BAR + 3;
+        Button undo = button("Undo", bx, y, bw, "Drop your own edit of this id from " + rTargetLabel() + " and reload",
+                () -> recipeAction(DataWorkbenchNetwork.UNDO_RECIPE));
+        undo.active = permitted && !waiting && rEditedHere();
+        Button remove = button("Remove", bx + bw + 2, y, bw, "Remove this recipe from the game (undo brings it back)",
+                () -> recipeAction(DataWorkbenchNetwork.REMOVE_RECIPE));
+        remove.active = permitted && !waiting && recipe != null && recipe.has("live") && recipeIdField.trim().equals(selectedId);
+
+        Button save = WorkbenchLook.primary(button("Save changes", px + pw - 96, actionBarY, 96, permitted
+                ? "Save the recipe under its id to " + rTargetLabel() + " and reload. Code & files changes the id or the output."
+                : "Needs op (permission level from the server config)", () -> recipeAction(DataWorkbenchNetwork.SAVE_RECIPE)));
+        save.active = permitted && !waiting && !recipeText.isBlank();
+        bottomRightW = 100;
+    }
+
+    private int recipeButtonsY() {
+        return listTop + (compact ? 85 : 98);
+    }
+
+    private void initRecipeCode() {
+        button("< Back", px, contentTop, 48, "Back to the recipe list", () -> {
+            recipeCode = false;
+            rebuildWidgets();
+        });
+        int liveW = fitW("Live"), fileW = fitW("File");
+        EditBox idBox = new KitEditBox(WorkbenchLook::theme, font, px + 50, contentTop, pw - 50 - liveW - fileW - 4, BAR, Component.literal("Recipe id"));
         idBox.setMaxLength(200);
         idBox.setValue(recipeIdField);
         idBox.moveCursorToStart(false);
         idBox.setHint(Component.literal("recipe id").withStyle(ChatFormatting.DARK_GRAY));
         idBox.setResponder(v -> recipeIdField = v);
-        Button live = Button.builder(Component.literal("Live"), b -> {
-                    recipeText = str(recipe, "live", recipeText);
-                    rebuildWidgets();
-                }).bounds(0, 0, fitW("Live"), BAR)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Load the recipe as the game has it now (after scripts)")))
-                .build();
-        Button orig = Button.builder(Component.literal("File"), b -> {
-                    recipeText = str(recipe, "original", recipeText);
-                    rebuildWidgets();
-                }).bounds(0, 0, fitW("File"), BAR)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Load the recipe file as the mod or datapack wrote it (before scripts)")))
-                .build();
+        addRenderableWidget(idBox);
+        Button live = button("Live", px + pw - fileW - 2 - liveW, contentTop, liveW, "Load the recipe as the game has it now (after scripts)", () -> {
+            recipeText = str(recipe, "live", recipeText);
+            rebuildWidgets();
+        });
+        Button orig = button("File", px + pw - fileW, contentTop, fileW, "Load the recipe file as the mod or datapack wrote it (before scripts)", () -> {
+            recipeText = str(recipe, "original", recipeText);
+            rebuildWidgets();
+        });
         live.active = recipe != null && recipe.has("live");
         orig.active = recipe != null && recipe.has("original");
-        Button visual = Button.builder(Component.literal("Visual"), b -> openStudio()).bounds(0, 0, fitW("Visual"), BAR)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Edit this recipe on its slot layout (click a slot to change it)")))
-                .build();
-        visual.active = studioJson() != null;
-        orig.setPosition(rx + rw - orig.getWidth(), bodyTop);
-        live.setPosition(orig.getX() - 3 - live.getWidth(), bodyTop);
-        visual.setPosition(live.getX() - 3 - visual.getWidth(), bodyTop);
-        rHeadRight = visual.getX() - 4;
-        addRenderableWidget(idBox);
-        addRenderableWidget(visual);
-        addRenderableWidget(live);
-        addRenderableWidget(orig);
-        ry += BAR + 3;
 
-        recipeBox = new WorkbenchTextBox(font, rx, ry, rw - WorkbenchTextBox.BAR, Math.max(30, contentBottom + 2 - ry),
+        scriptsY = contentTop + 22;
+        int ry = scriptsY + 11;
+        recipeBox = new WorkbenchTextBox(font, px, ry, pw - WorkbenchTextBox.BAR, Math.max(30, contentBottom - ry),
                 Component.literal("Pick a recipe on the left, or + New"), Component.literal("Recipe JSON"));
         // No setCharacterLimit: with one the box draws an "n/limit" counter under itself, over the Save row. Size is checked on send.
         recipeBox.setValue(recipeText);
@@ -1649,41 +1804,17 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         recipeBox.setValueListener(v -> recipeText = v);
         addRenderableWidget(recipeBox);
 
-        // Unified bottom bar: Output target, Undo, Remove, Save.
         boolean permitted = rPermitted();
-        boolean hasText = !recipeText.isBlank();
-        int right = px + pw, ax = right;
-        int saveW = 50, remW = 52, undoW = 42, outW = Math.min(72, Math.max(52, font.width(rTargetLabel()) + 10));
-        ax -= saveW;
-        Button save = WorkbenchLook.primary(Button.builder(Component.literal("Save"), b -> recipeAction(DataWorkbenchNetwork.SAVE_RECIPE)).bounds(ax, actionBarY, saveW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(permitted
-                        ? "Save the JSON under the id above to the selected output and reload. A new id adds a recipe."
-                        : "Needs op (permission level from the server config)")))
-                .build());
-        ax -= remW + 2;
-        Button remove = Button.builder(Component.literal("Remove"), b -> recipeAction(DataWorkbenchNetwork.REMOVE_RECIPE)).bounds(ax, actionBarY, remW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Remove this recipe from the game (undo brings it back)")))
-                .build();
-        ax -= undoW + 2;
-        Button undo = Button.builder(Component.literal("Undo"), b -> recipeAction(DataWorkbenchNetwork.UNDO_RECIPE)).bounds(ax, actionBarY, undoW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Drop your own edit of this id from the selected output and reload")))
-                .build();
-        ax -= outW + 2;
-        Button out = Button.builder(Component.literal(fit(rTargetLabel(), outW - 6)), b -> {
-                    rTarget = (rTarget + 1) % Math.max(1, rTargets().size());
-                    rebuildWidgets();
-                }).bounds(ax, actionBarY, outW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(rTargetHint())))
-                .build();
-        out.active = rTargets().size() > 1;
-        undo.active = permitted && !waiting && rEditedHere();
-        remove.active = permitted && !waiting && recipe != null && recipe.has("live") && recipeIdField.trim().equals(selectedId);
-        save.active = permitted && !waiting && hasText;
-        addRenderableWidget(out);
-        addRenderableWidget(undo);
-        addRenderableWidget(remove);
-        addRenderableWidget(save);
-        bottomRightW = right - ax + 4;
+        outputDropdown(px, actionBarY, 76, rTargets(), rCurrentTarget(), rTargetHint().replace(" Click to change.", ""), i -> {
+            rTarget = i;
+            rebuildWidgets();
+        });
+        bottomLeftW = 82;
+        Button save = WorkbenchLook.primary(button("Save", px + pw - 60, actionBarY, 60, permitted
+                ? "Save the JSON under the id above to the selected output and reload. A new id adds a recipe."
+                : "Needs op (permission level from the server config)", () -> recipeAction(DataWorkbenchNetwork.SAVE_RECIPE)));
+        save.active = permitted && !waiting && !recipeText.isBlank();
+        bottomRightW = 64;
     }
 
     private String rTargetLabel() {
@@ -1778,7 +1909,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     }
 
     private int listBottom() {
-        return contentBottom - 11;
+        return contentBottom;
     }
 
     /** Recipe rows under headers: "Makes this item" / "Uses this item" in Item mode, else one per mod. */
@@ -1854,9 +1985,25 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         };
     }
 
+    private Tip recipeLegend() {
+        return new Tip().title("Recipe list", 0xFFFFFF)
+                .note("Grouped by mod; click a header to fold it.", 0x9AA3B0).gap()
+                .note("Changed: a script changed it", originColor("changed"))
+                .note("Added: made by a script or code, no file", originColor("added"))
+                .note("Removed: a script removed it", originColor("removed"))
+                .note("Off: the file's conditions are off", originColor("disabled"))
+                .note("Yours: your own edit (KubeJS output)", 0xFFD060)
+                .note("Under the name: the mod of a plain recipe from a mod or datapack", 0xD0D0D0);
+    }
+
     private void renderRecipes(GuiGraphics g, int mouseX, int mouseY) {
-        WorkbenchLook.inset(g, listX - 2, listTop - 2, listX + listW + 2, contentBottom + 2);
         JsonArray rows = listRows();
+
+        if (recipeCode) {
+            renderRecipeScripts(g, mouseX, mouseY, px, scriptsY, pw);
+            return;
+        }
+
         List<Entry> entries = recipeEntries();
         listScroll = Math.max(0, Math.min(listScroll, maxScroll(entries, listBottom() - listTop, LIST_ROW)));
         Tip hover = null;
@@ -1905,102 +2052,121 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
                 right = tag(g, "Yours", right, y + 4, 0xFFD060) - 2;
 
             String on = DataWorkbenchNames.originName(origin);
-
-            if (!on.isEmpty())
-                right = tag(g, on, right, y + 4, originColor(origin)) - 2;
-
             int tx = listX + 20, tw = right - tx - 1;
             String name = result.isEmpty() ? DataWorkbenchNames.recipeName(id) : DataWorkbenchNames.itemName(result);
             WorkbenchUi.text(g, font, fit(name, tw), tx, y + 2, origin.equals("removed") || origin.equals("disabled") ? 0xC08080 : 0xFFFFFF);
-            WorkbenchUi.text(g, font, fit(DataWorkbenchNames.recipeType(str(r, "type", "")), tw), tx, y + 11, 0x8A93A0);
+            WorkbenchUi.text(g, font, fit(on.isEmpty() ? DataWorkbenchNames.mod(DataWorkbenchNames.namespace(id)) : on, tw), tx, y + 11,
+                    on.isEmpty() ? 0x8A93A0 : originColor(origin));
 
             if (over)
                 hover = recipeTip(r);
         }
 
-        int total = recipeList == null ? 0 : recipeList.get("total").getAsInt();
-        String foot = rows.isEmpty() ? "" : rows.size() + (total > rows.size() ? " of " + total + " (first " + rows.size() + ")" : "") + (rows.size() == 1 && total <= 1 ? " recipe" : " recipes");
-        WorkbenchUi.text(g, font, fit(foot, listW - 30), listX + 1, contentBottom - 8, 0x808080);
-        WorkbenchUi.text(g, font, "?", listX + listW - 8, contentBottom - 8, 0x808080);
+        Tip side = renderRecipeCard(g, mouseX, mouseY);
 
-        if (mouseX >= listX + listW - 10 && mouseX < listX + listW && mouseY >= contentBottom - 9 && mouseY < contentBottom + 1)
-            hover = new Tip().title("Recipe list", 0xFFFFFF)
-                    .note("Grouped by mod; click a header to fold it.", 0x9AA3B0).gap()
-                    .note("Changed: a script changed it", originColor("changed"))
-                    .note("Added: made by a script or code, no file", originColor("added"))
-                    .note("Removed: a script removed it", originColor("removed"))
-                    .note("Off: the file's conditions are off", originColor("disabled"))
-                    .note("Yours: your own edit (KubeJS output)", 0xFFD060)
-                    .note("No tag: plain recipe from a mod or datapack", 0xD0D0D0);
-
-        // Right pane header.
-        if (recipe != null) {
-            String origin = str(recipe, "origin", "unknown");
-            String rid = str(recipe, "id", "");
-            String result = "";
-
-            for (JsonElement e : rows)
-                if (str(e.getAsJsonObject(), "id", "").equals(rid))
-                    result = str(e.getAsJsonObject(), "result", "");
-
-            int tx = rx;
-
-            if (!result.isEmpty()) {
-                icon(g, result, rx, bodyTop + 1);
-                tx = rx + 20;
-            }
-
-            String name = result.isEmpty() ? DataWorkbenchNames.recipeName(rid) : DataWorkbenchNames.itemName(result);
-            String on = DataWorkbenchNames.originName(origin);
-            int right = rHeadRight;
-
-            if (!on.isEmpty())
-                right = tag(g, on, right, bodyTop, originColor(origin)) - 3;
-
-            WorkbenchUi.text(g, font, fit(name, right - tx), tx, bodyTop + 1, 0xFFFFFF);
-            WorkbenchUi.text(g, font, fit(DataWorkbenchNames.recipeType(str(recipe, "type", "?")) + " · " + DataWorkbenchNames.source(str(recipe, "source", "")),
-                    rHeadRight - tx), tx, bodyTop + 11, 0x9AA3B0);
-
-            if (mouseX >= rx && mouseX < rHeadRight && mouseY >= bodyTop && mouseY < scriptsY)
-                hover = new Tip().title(name, 0xFFFFFF).field("Recipe", DataWorkbenchNames.recipeType(str(recipe, "type", "?")))
-                        .field("From", DataWorkbenchNames.source(str(recipe, "source", "")))
-                        .note(originText(origin, ""), originColor(origin)).gap().id(rid);
-            JsonArray hits = recipe.has("scripts") ? recipe.getAsJsonArray("scripts") : new JsonArray();
-            String line;
-
-            if (hits.isEmpty())
-                line = "No KubeJS script names this id.";
-            else {
-                JsonObject h = hits.get(0).getAsJsonObject();
-                line = "Script: " + str(h, "file", "") + ":" + str(h, "line", "") + (hits.size() > 1 ? "  (+" + (hits.size() - 1) + ", hover)" : "  (hover)");
-            }
-
-            WorkbenchUi.text(g, font, fit(line, rw), rx, scriptsY, hits.isEmpty() ? 0x808080 : 0xFFD060);
-
-            if (!hits.isEmpty() && mouseX >= rx && mouseX < rx + rw && mouseY >= scriptsY && mouseY < scriptsY + 9) {
-                Tip t = new Tip().title("KubeJS lines naming this recipe", 0xFFD060);
-
-                for (JsonElement e : hits) {
-                    JsonObject h = e.getAsJsonObject();
-
-                    if (h.has("more"))
-                        t.note("... and " + h.get("more").getAsInt() + " more", 0x9AA3B0);
-                    else
-                        t.gap().note(str(h, "file", "") + ", line " + str(h, "line", ""), 0xA0C8FF).id(str(h, "text", "").trim());
-                }
-
-                hover = t;
-            }
-        }
-        else if (!selectedId.isEmpty() && waiting)
-            WorkbenchUi.text(g, font, "Loading " + fit(selectedId, rw - 50) + "...", rx, bodyTop, 0xA0A0A0);
-        else if (recipeText.isBlank())
-            WorkbenchUi.text(g, font, "Pick a recipe on the left.", rx, bodyTop, 0xA0A0A0);
-        else
-            WorkbenchUi.text(g, font, "New recipe", rx, bodyTop, 0xFFFFFF);
+        if (side != null)
+            hover = side;
 
         if (hover != null)
             drawTip(g, hover, mouseX, mouseY);
+    }
+
+    /** The picked recipe: name, type and source, and a picture of what goes in and comes out. */
+    private Tip renderRecipeCard(GuiGraphics g, int mouseX, int mouseY) {
+        WorkbenchLook.card(g, rx, listTop, px + pw, contentBottom);
+        int x = rx + 6, w = rw - 12;
+        JsonObject json = studioJson();
+
+        if (recipe == null && !selectedId.isEmpty() && waiting) {
+            WorkbenchUi.text(g, font, fit("Loading " + selectedId + "...", w), x, listTop + 5, 0xA0A0A0);
+            return null;
+        }
+
+        if (recipe == null && recipeText.isBlank()) {
+            WorkbenchUi.text(g, font, fit("Pick a recipe on the left.", w), x, listTop + 5, 0xA0A0A0);
+            return null;
+        }
+
+        Tip hover = null;
+        String origin = recipe == null ? "" : str(recipe, "origin", "unknown");
+        String rid = recipe == null ? recipeIdField : str(recipe, "id", "");
+        String result = "";
+
+        for (JsonElement e : listRows())
+            if (str(e.getAsJsonObject(), "id", "").equals(rid))
+                result = str(e.getAsJsonObject(), "result", "");
+
+        String name = recipe == null ? "New recipe" : result.isEmpty() ? DataWorkbenchNames.recipeName(rid) : DataWorkbenchNames.itemName(result);
+        String on = DataWorkbenchNames.originName(origin);
+        int right = px + pw - 6;
+
+        if (!on.isEmpty())
+            right = tag(g, on, right, listTop + 4, originColor(origin)) - 3;
+
+        WorkbenchUi.text(g, font, fit(name, right - x), x, listTop + 5, 0xFFFFFF);
+        String type = json == null ? "" : DataWorkbenchNames.recipeType(str(json, "type", "?"));
+        String from = recipe == null ? "" : "  /  " + DataWorkbenchNames.source(str(recipe, "source", ""));
+        WorkbenchUi.text(g, font, fit(type + from, w), x, listTop + 15, 0x9AA3B0);
+
+        if (mouseX >= x && mouseX < px + pw && mouseY >= listTop && mouseY < listTop + 25)
+            hover = new Tip().title(name, 0xFFFFFF).field("Recipe", type)
+                    .field("From", recipe == null ? "" : DataWorkbenchNames.source(str(recipe, "source", "")))
+                    .note(recipe == null ? "" : originText(origin, ""), originColor(origin)).gap().id(rid);
+
+        if (json != null) {
+            int pictureW = dev.watdafawx.foxstweaks.client.datawb.RecipePreview.WIDTH;
+            dev.watdafawx.foxstweaks.client.datawb.RecipePreview.draw(g, font, json, x + Math.max(0, (w - pictureW) / 2), listTop + (compact ? 27 : 32));
+        }
+        else
+            WorkbenchUi.text(g, font, fit("The JSON does not parse: see Code & files.", w), x, listTop + 40, WorkbenchUi.ERROR);
+
+        int sy = recipeButtonsY() + 2 * BAR + 6;
+
+        if (recipe != null && sy + 9 <= contentBottom) {
+            Tip scripts = renderRecipeScripts(g, mouseX, mouseY, x, sy, w);
+
+            if (scripts != null)
+                return scripts;
+        }
+
+        return hover;
+    }
+
+    /** Which KubeJS lines name the picked recipe; draws its own tooltip in the code view, and returns it. */
+    private Tip renderRecipeScripts(GuiGraphics g, int mouseX, int mouseY, int x, int y, int w) {
+        if (recipe == null)
+            return null;
+
+        JsonArray hits = recipe.has("scripts") ? recipe.getAsJsonArray("scripts") : new JsonArray();
+        String line;
+
+        if (hits.isEmpty())
+            line = "No KubeJS script names this id.";
+        else {
+            JsonObject h = hits.get(0).getAsJsonObject();
+            line = "Script: " + str(h, "file", "") + ":" + str(h, "line", "") + (hits.size() > 1 ? "  (+" + (hits.size() - 1) + ", hover)" : "  (hover)");
+        }
+
+        WorkbenchUi.text(g, font, fit(line, w), x, y, hits.isEmpty() ? 0x808080 : 0xFFD060);
+
+        if (hits.isEmpty() || mouseX < x || mouseX >= x + w || mouseY < y || mouseY >= y + 9)
+            return null;
+
+        Tip t = new Tip().title("KubeJS lines naming this recipe", 0xFFD060);
+
+        for (JsonElement e : hits) {
+            JsonObject h = e.getAsJsonObject();
+
+            if (h.has("more"))
+                t.note("... and " + h.get("more").getAsInt() + " more", 0x9AA3B0);
+            else
+                t.gap().note(str(h, "file", "") + ", line " + str(h, "line", ""), 0xA0C8FF).id(str(h, "text", "").trim());
+        }
+
+        if (recipeCode)
+            drawTip(g, t, mouseX, mouseY);
+
+        return t;
     }
 
     private boolean clickList(double mouseX, double mouseY) {
@@ -2667,8 +2833,10 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             mkScroll = 0;
             mkArmedUntil = 0;
         });
-        Button scope = cycle(Button.builder(Component.literal(mkAny() ? "Any item" : "Plants"), b -> {
-                    marketScope = mkAny() ? "plants" : "any";
+        Button scope = dropdown(0, 0, cycleW("", "Any item"), mkAny() ? "Any item" : "Plants",
+                "Plants: Botany Pots crop inputs and the seed, crop, sapling, flower and mushroom tags. Any item: every item in the game.",
+                List.of("Plants", "Any item"), mkAny() ? 1 : 0, i -> {
+                    marketScope = i == 1 ? "any" : "plants";
 
                     if (!mkAny() && marketMode.equals("all"))
                         marketMode = "unsold";
@@ -2679,27 +2847,20 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
                     mkArmedUntil = 0;
                     marketPrefill();
                     rebuildWidgets();
-                }).bounds(0, 0, cycleW("", "Any item"), BAR)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(mkAny()
-                        ? "Searching every item in the game. Click to go back to plants only."
-                        : "Showing plants only (Botany Pots crop inputs and the seed, crop, sapling, flower and mushroom tags). Click to search every item in the game.")))
-                .build(), "");
-
-        Button modes = cycle(Button.builder(Component.literal(mkSold() ? "Sold" : marketMode.equals("all") ? "All" : "Unsold"), b -> {
-                    marketMode = mkSold() ? "unsold" : mkAny() && marketMode.equals("unsold") ? "all" : mkAny() && marketMode.equals("all") ? "sold" : "sold";
+                });
+        List<String> modeValues = mkAny() ? List.of("unsold", "all", "sold") : List.of("unsold", "sold");
+        List<String> modeNames = mkAny() ? List.of("Unsold", "All", "Sold") : List.of("Unsold", "Sold");
+        int modeAt = Math.max(0, modeValues.indexOf(marketMode));
+        Button modes = dropdown(0, 0, cycleW("", "Unsold"), modeNames.get(modeAt),
+                "Unsold: what the market does not sell yet. Sold: what it sells now. All (any item): both, unsold first.",
+                modeNames, modeAt, i -> {
+                    marketMode = modeValues.get(i);
                     market = null;
                     mkScroll = 0;
                     mkLimit = MARKET_PAGE;
                     mkArmedUntil = 0;
                     rebuildWidgets();
-                }).bounds(0, 0, cycleW("", "Unsold"), BAR)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(mkSold()
-                        ? "Showing what the market sells now. Click to list what it does not sell yet."
-                        : marketMode.equals("all")
-                        ? "Showing every match, unsold first, then what the market sells (marked Sold). Click to list only what it sells."
-                        : mkAny() ? "Showing items the market does not sell yet. Click to also show what it sells."
-                        : "Showing plants the market does not sell yet (Botany Pots crop inputs and the seed, crop, sapling, flower and mushroom tags). Click to list what it sells now.")))
-                .build(), "");
+                });
 
         mkHeld = Button.builder(Component.literal("Held"), b -> marketHeld()).bounds(0, 0, fitW("Held"), BAR)
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
@@ -2714,86 +2875,75 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Scan again (after a /reload or a pack change)")))
                 .build();
         refresh.active = !marketWaiting && !waiting;
-        addTools(search, scope, modes, mkHeld, null, refresh);
+        JsonObject t = mkCurrentTarget();
+        Button out = outputDropdown(0, 0, cycleW("", "Datapack"), mkTargets(), t,
+                t == null ? "" : "Save to " + str(t, "label", "") + ": " + str(t, "hint", ""), i -> {
+                    mkTarget = i;
+                    JsonObject nt = mkCurrentTarget();
+                    pickedTarget = nt == null ? null : str(nt, "id", null);
+                    rebuildWidgets();
+                });
+        placeTools(search, scope, modes, mkHeld, refresh, out);
+        addRenderableWidget(search);
+        addRenderableWidget(mkHeld);
+        addRenderableWidget(refresh);
         search.setHint(Component.literal(hintFor(search, "filter by name or id", "name or id")).withStyle(ChatFormatting.DARK_GRAY));
 
-        // Second row: what new entries are filed under and what they cost.
-        int y = bodyTop;
-        List<String> cats = marketCategories();
-        int ci = Math.max(0, cats.indexOf(marketCat));
-        Button category = cycle(Button.builder(Component.literal(catName(cats.get(ci))), b -> {
-                    List<String> now = marketCategories();
-                    int i = Math.max(0, now.indexOf(marketCat));
-                    marketCat = now.get((i + (hasShiftDown() ? now.size() - 1 : 1)) % now.size());
-                    mkArmedUntil = 0;
-                    rebuildWidgets();
-                }).bounds(0, 0, Math.min(150, cycleW("Category: ", catName(cats.get(ci)))), BAR)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-                        "Market category for new entries. Auto: saplings in Saplings, flowers in Flowers, mushrooms in Other, the rest in Seeds. Click cycles, Shift+click back.")))
-                .build(), "Category: ");
-
-        EditBox pay = new KitEditBox(WorkbenchLook::theme, font, 0, 0, 60, BAR, Component.literal("Payment item"));
+        // Second row, in its own box: what new entries cost and what they are filed under.
+        int y = bodyTop + 3;
+        EditBox pay = new KitEditBox(WorkbenchLook::theme, font, marketPayX(), y, marketPayW(), BAR, Component.literal("Payment item"));
         pay.setMaxLength(100);
         pay.setValue(marketPay);
         pay.setHint(Component.literal("payment item").withStyle(ChatFormatting.DARK_GRAY));
         pay.setResponder(v -> marketPay = v);
-        pay.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("What a player pays, e.g. minecraft:emerald")));
-        Button price = cycle(Button.builder(Component.literal("x" + marketCount), b -> {
-                    int i = 0;
-
-                    for (int c = 0; c < MARKET_COUNTS.length; c++)
-                        if (MARKET_COUNTS[c] == marketCount)
-                            i = c;
-
-                    marketCount = MARKET_COUNTS[(i + (hasShiftDown() ? MARKET_COUNTS.length - 1 : 1)) % MARKET_COUNTS.length];
-                    rebuildWidgets();
-                }).bounds(0, 0, cycleW("Price: ", "x64"), BAR)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-                        "How many payment items one purchase costs (1, 2, 4, 8, 16, 32, 64). Click cycles, Shift+click back.")))
-                .build(), "Price: ");
-        // The category reads first, so the row is laid out from the right and the category moved to its start.
-        row(px + category.getWidth() + 2 + price.getWidth() + 2, pw - category.getWidth() - price.getWidth() - 4, y, pay);
-        category.setPosition(px, y);
-        price.setPosition(px + category.getWidth() + 2, y);
-        addRenderableWidget(category);
-        addRenderableWidget(price);
+        pay.setTooltip(tooltip("What a player pays, e.g. minecraft:emerald"));
         addRenderableWidget(pay);
+        EditBox count = new KitEditBox(WorkbenchLook::theme, font, marketPayX() + marketPayW() + 3, y, 24, BAR, Component.literal("Price count"));
+        count.setMaxLength(2);
+        count.setFilter(v -> v.isEmpty() || v.matches("\\d{1,2}"));
+        count.setValue(Integer.toString(marketCount));
+        count.setResponder(v -> {
+            if (!v.isEmpty())
+                marketCount = Math.max(1, Math.min(64, Integer.parseInt(v)));
+        });
+        count.setTooltip(tooltip("How many payment items one purchase costs (1 to 64)"));
+        addRenderableWidget(count);
 
-        mkListTop = y + BAR + 5;
+        List<String> cats = marketCategories();
+        int ci = Math.max(0, cats.indexOf(marketCat));
+        List<String> catNames = cats.stream().map(DataWorkbenchScreen::catName).toList();
+        int cx = marketPayX() + marketPayW() + 3 + 24 + font.width("Category") + 12;
+        dropdown(cx, y, Math.min(120, px + pw - 3 - cx), catNames.get(ci),
+                "Market category for new entries. Auto: saplings in Saplings, flowers in Flowers, mushrooms in Other, the rest in Seeds.",
+                catNames, ci, i -> {
+                    marketCat = cats.get(i);
+                    mkArmedUntil = 0;
+                    rebuildWidgets();
+                });
 
-        // Unified bottom bar: Output target, Add all (N).
-        int right = px + pw, ax = right;
-        int allW = 90;
+        mkListTop = y + BAR + 6;
+
+        // Bottom bar: Add all (N).
+        int allW = 96;
         int n = marketAddCount();
-        ax -= allW;
-        Button addAll = WorkbenchLook.primary(Button.builder(Component.literal(fit(mkSold() ? "Add all" : (mkArmed() ? "Confirm (" : "Add all (") + n + ")", allW - 6)), b -> marketAddAllClicked())
-                .bounds(ax, actionBarY, allW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(!mkPermitted()
+        Button addAll = WorkbenchLook.primary(button(mkSold() ? "Add all" : (mkArmed() ? "Confirm (" : "Add all (") + n + ")", px + pw - allW, actionBarY, allW,
+                !mkPermitted()
                         ? "Needs op (permission level from the server config)"
                         : mkSold() ? "Switch to Unsold to add items."
-                        : "Add every item in the list (what the search shows) to the market with this category and price, then reload once. Click twice to confirm.")))
-                .build());
+                        : "Add every item in the list (what the search shows) to the market with this category and price, then reload once. Click twice to confirm.",
+                this::marketAddAllClicked));
         addAll.active = mkPermitted() && !mkSold() && n > 0 && !waiting && !marketWaiting;
-        addAll.visible = true;
-        addRenderableWidget(addAll);
         mkAddAll = addAll;
         mkAddAllW = allW;
+        bottomRightW = allW + 4;
+    }
 
-        JsonObject t = mkCurrentTarget();
-        int outW = Math.min(72, Math.max(52, font.width(t == null ? "-" : str(t, "label", "?")) + 10));
-        ax -= outW + 2;
-        Button out = Button.builder(Component.literal(fit(t == null ? "-" : str(t, "label", "?"), outW - 6)), b -> {
-                    mkTarget = (mkTarget + 1) % Math.max(1, mkTargets().size());
-                    JsonObject nt = mkCurrentTarget();
-                    pickedTarget = nt == null ? null : str(nt, "id", null);
-                    rebuildWidgets();
-                }).bounds(ax, actionBarY, outW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(t == null ? ""
-                        : "Save to " + str(t, "label", "") + ": " + str(t, "hint", "") + ". Click to change.")))
-                .build();
-        out.active = mkTargets().size() > 1;
-        addRenderableWidget(out);
-        bottomRightW = right - ax + 4;
+    private int marketPayX() {
+        return px + 10 + font.width("Price") + 22;
+    }
+
+    private int marketPayW() {
+        return Math.max(60, Math.min(140, pw - 10 - font.width("Price") - 22 - 27 - font.width("Category") - 12 - 90));
     }
 
     private static final int MARKET_PAGE = 100;
@@ -2940,42 +3090,107 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     }
 
     /** The Inspect tab's bottom-bar actions: Tags... and (when FFB is here and not sold) Add to market. */
+    /** The summary's rows, in order; a row whose mod is absent is left out. */
+    private enum InfoRow { TAGS, RECIPES, MARKET, SOIL }
+
+    private List<InfoRow> infoRows() {
+        List<InfoRow> out = new ArrayList<>(List.of(InfoRow.TAGS, InfoRow.RECIPES));
+
+        if (marketInfo() != null && marketLoaded())
+            out.add(InfoRow.MARKET);
+
+        if (botany() != null)
+            out.add(InfoRow.SOIL);
+
+        return out;
+    }
+
+    private int heroY() {
+        return contentTop + (compact ? 0 : 4);
+    }
+
+    private int heroH() {
+        return compact ? 30 : 44;
+    }
+
+    private int infoRowH() {
+        return compact ? 27 : 36;
+    }
+
+    private int infoRowY(int i) {
+        return heroY() + heroH() + (compact ? 2 : 8) + i * (infoRowH() + (compact ? 3 : 5));
+    }
+
+    private static final int INFO_BUTTON = 100;
+
     private void initInspect() {
-        int right = px + pw, ax = right;
+        int right = px + pw;
 
-        if (data != null && data.has("item")) {
-            int tagsW = 58;
-            ax -= tagsW;
-            inspectTagsButton = Button.builder(Component.literal("Tags..."), b -> openTagsForInspected())
-                    .bounds(ax, actionBarY, tagsW, 18)
-                    .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-                            "Open the Tags tab for this item: see its tags and unify it with the same thing from other mods under one tag.")))
-                    .build();
-            addRenderableWidget(inspectTagsButton);
+        if (data == null || !data.has("item"))
+            return;
+
+        if (inspectAll) {
+            button("Back", right - 50, actionBarY, 50, "Back to the summary", () -> {
+                inspectAll = false;
+                rebuildWidgets();
+            });
+            bottomRightW = 54;
+            return;
         }
 
-        JsonObject info = marketInfo();
+        WorkbenchLook.primary(button("All details", right - 96, actionBarY, 96,
+                "Every tag and block tag, every recipe id, and everything about its pot crop", () -> {
+                    inspectAll = true;
+                    rebuildWidgets();
+                }));
+        bottomRightW = 100;
 
-        if (info != null && marketLoaded() && !(info.has("sold") && info.get("sold").getAsBoolean())) {
-            boolean permitted = data.has("permitted") && data.get("permitted").getAsBoolean();
-            int bw = 90;
-            ax -= bw + (ax < right ? 2 : 0);
-            marketAddButton = WorkbenchLook.primary(Button.builder(Component.literal("Add to market"), b -> marketAddInspected())
-                    .bounds(ax, actionBarY, bw, 18)
-                    .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(!permitted
+        if (botany() != null)
+            WorkbenchLook.primary(button(crops().isEmpty() ? "Set up crop" : "Edit crop", right - INFO_BUTTON - 6, heroY() + (heroH() - BAR) / 2,
+                    INFO_BUTTON, "Open the Pot crop page for this item", () -> setTab(TAB_CROP)));
+
+        List<InfoRow> rows = infoRows();
+
+        for (int i = 0; i < rows.size(); i++) {
+            int x = right - INFO_BUTTON - 6, y = infoRowY(i) + (infoRowH() - BAR) / 2;
+
+            switch (rows.get(i)) {
+                case TAGS -> inspectTagsButton = button("Tags...", x, y, INFO_BUTTON,
+                        "Open the Tags tab for this item: see its tags and unify it with the same thing from other mods under one tag.",
+                        this::openTagsForInspected);
+                case RECIPES -> button("View recipes", x, y, INFO_BUTTON, "The recipes making or using this item", () -> {
+                    mode = "item";
+                    lastMode = mode;
+                    recipeList = null;
+                    listWaiting = false;
+                    listScroll = 0;
+                    setTab(TAB_RECIPES);
+                });
+                case MARKET -> {
+                    JsonObject info = marketInfo();
+
+                    if (info.has("sold") && info.get("sold").getAsBoolean()) {
+                        button("Open market", x, y, INFO_BUTTON, "The Farming for Blockheads market", () -> setTab(TAB_MARKET));
+                        break;
+                    }
+
+                    boolean permitted = data.has("permitted") && data.get("permitted").getAsBoolean();
+                    marketAddButton = button("Add to market", x, y, INFO_BUTTON, !permitted
                             ? "Needs op (permission level from the server config)"
-                            : "Sell this item in the Farming for Blockheads market. Category, price and output come from the Market tab (Auto, 1 emerald by default).")))
-                    .build());
-            marketAddButton.active = permitted && !waiting && currentTarget() != null;
-            addRenderableWidget(marketAddButton);
+                            : "Sell this item in the Farming for Blockheads market. Category, price and output come from the Market tab (Auto, 1 emerald by default).",
+                            this::marketAddInspected);
+                    marketAddButton.active = permitted && !waiting && currentTarget() != null;
+                }
+                case SOIL -> button("Pot details", x, y, INFO_BUTTON, "Everything Botany Pots knows about this item", () -> {
+                    inspectAll = true;
+                    rebuildWidgets();
+                });
+            }
         }
-
-        if (ax < right)
-            bottomRightW = right - ax + 4;
     }
 
     private int marketVisible() {
-        return Math.max(1, (contentBottom - mkListTop - 10) / MARKET_ROW);
+        return Math.max(1, (contentBottom - mkListTop) / MARKET_ROW);
     }
 
     /** Action button box of a visible row: {x, y, w, h}. */
@@ -2991,7 +3206,16 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             mkAddAll.active = mkPermitted() && !mkSold() && n > 0 && !waiting && !marketWaiting;
         }
 
-        WorkbenchLook.inset(g, lx - 2, mkListTop - 2, lx + lw + 2, contentBottom + 2);
+        // The price row's box and labels.
+        int py = bodyTop + 3;
+        WorkbenchLook.card(g, px, py - 3, px + pw, py + BAR + 3);
+        WorkbenchUi.text(g, font, "Price", px + 7, py + 5, 0xFFFFFF);
+        ResourceLocation payRl = ResourceLocation.tryParse(marketPay.trim());
+
+        if (payRl != null && BuiltInRegistries.ITEM.containsKey(payRl))
+            icon(g, payRl.toString(), marketPayX() - 19, py + 1);
+
+        WorkbenchUi.text(g, font, "Category", marketPayX() + marketPayW() + 3 + 24 + 8, py + 5, 0xFFFFFF);
         List<JsonObject> rows = marketRows();
         int visible = marketVisible();
         mkScroll = Math.max(0, Math.min(mkScroll, rows.size() - visible));
@@ -3037,19 +3261,13 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             if (pending)
                 kx = tag(g, "Not reloaded", kx, y + 1, 0xFFC060) - 2;
 
+            int catX = lx + lw * 52 / 100;
+
             if (!cat.isEmpty())
-                kx = tag(g, catName(cat), kx, y + 1, catColor(cat)) - 2;
+                WorkbenchUi.text(g, font, fit(catName(cat), kx - 2 - catX), catX, y + 6, catColor(cat));
 
-            int tx = lx + 21, tw = kx - 2 - tx;
-            WorkbenchUi.text(g, font, fit(itemName(id), tw), tx, y + 1, 0xFFFFFF);
-            String sub = DataWorkbenchNames.mod(DataWorkbenchNames.namespace(id));
-
-            if (rs && !pending)
-                sub += "  ·  " + (mkAny() && !mkSold() ? "Sold  ·  " : "") + str(r, "count", "1") + " x " + payName(str(r, "payment", "?"));
-            else if (!rs)
-                sub += "  ·  " + srcName(str(r, "src", ""));
-
-            WorkbenchUi.text(g, font, fit(sub, kx - 2 - tx), tx, y + 10, 0x909090);
+            int tx = lx + 21;
+            WorkbenchUi.text(g, font, fit(itemName(id), (cat.isEmpty() ? kx : catX) - 4 - tx), tx, y + 6, 0xFFFFFF);
 
             String label = rs ? "Remove" : "Add";
             boolean active = permitted;
@@ -3086,16 +3304,6 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
                 hover = t.gap().id(id);
             }
         }
-
-        int total = market == null || !market.has("total") ? 0 : market.get("total").getAsInt();
-        String what = mkSold() ? "sold" : marketMode.equals("all") ? "items" : "to add";
-        String foot = market == null ? "" : rows.isEmpty() ? total + " " + what + " in all" : (mkScroll + 1) + "-" + Math.min(rows.size(), mkScroll + visible)
-                + " of " + rows.size() + " shown, " + total + " " + what + " in all";
-
-        // Any scope stops at 1000 rows: say so instead of leaving a list that just ends.
-        if (mkAny() && market != null && market.has("rows") && market.getAsJsonArray("rows").size() < total && mkLimit >= 1000)
-            foot += ", refine your search";
-        WorkbenchUi.text(g, font, fit(foot, lw - 4), lx + 1, contentBottom - 8, 0x808080);
 
         if (hover != null)
             drawTip(g, hover, mouseX, mouseY);
@@ -3156,7 +3364,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     private long tgArmedUntil;
     private int tgLTop, tgRTop, tgLeftW, tgRx, tgRw;
     private Button tgAdd, tgAll, tgRep;
-    private int tgAddW, tgAllW, tgHeadW;
+    private int tgAddW, tgAllW;
     /** True = the Tags tab edits block tags instead of item tags. */
     private boolean tgBlocks;
     /** Recipes a Replace in recipes preview counted (the confirm click is armed until {@code tgRepUntil}). */
@@ -3180,7 +3388,6 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     private int[] tgNearRect, tgUndoAutoRect;
     /** The live line as drawn (after fitting), for the dev checks. */
     private String tgLiveShown = "";
-    private static final int TG_LIVE_Y = 44, TG_CHIP_Y = 56, TG_RIGHT_Y = 74;
 
     private JsonObject tgTyped() {
         return tgDetail != null && tgDetail.has("typed") && tgDetail.get("typed").isJsonObject() ? tgDetail.getAsJsonObject("typed") : new JsonObject();
@@ -3333,7 +3540,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         List<int[]> out = new ArrayList<>();
         List<JsonObject> cands = tgRows("candidates");
 
-        if (cands.isEmpty())
+        if (cands.isEmpty() || !tgSuggest && !tgNaming)
             return out;
 
         int gap = 3;
@@ -3352,7 +3559,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
         for (int i = 0; i < n; i++) {
             int w = Math.max(24, (int) (nat[i] * k));
-            out.add(new int[]{x, contentTop + TG_CHIP_Y, w, 14, i});
+            out.add(new int[]{x, tgChipY, w, 14, i});
             x += w + gap;
         }
 
@@ -3595,7 +3802,8 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     private void setTagMode(boolean item) {
         tgItemMode = item;
         tgResetSmart();
-        tgSuggest = item;
+        tgSuggest = false;
+        tgNaming = false;
         tgScroll = 0;
         tgRScroll = 0;
         tgDetail = null;
@@ -3648,48 +3856,145 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             requestTagDetail();
 
         int y = contentTop;
-        tgLeftW = Math.min(190, (int) (pw * 0.40));
-        tgRx = px + tgLeftW + 6;
-        tgRw = pw - tgLeftW - 6;
-        tgLTop = y + 24;
-        tgRTop = y + TG_RIGHT_Y;
+        boolean main = !tgSuggest && !tgNaming;
+        tgLeftW = Math.min(190, (int) (pw * 0.42));
+        tgRx = main ? px + tgLeftW + 8 : px;
+        tgRw = main ? pw - tgLeftW - 8 : pw;
+        tgLTop = bodyTop + 2 + (tgItemMode ? 0 : BAR + 3);
+        tgLBottom = contentBottom;
+        tgLiveY = tgNaming ? bodyTop + 24 : bodyTop + 2;
+        tgChipY = tgLiveY + 12;
+        tgRTop = main ? bodyTop + 2 + 26 : tgChipY + 19;
+        tgRBottom = main ? contentBottom - 52 : contentBottom;
 
-        int modeW = Math.min(50, tgLeftW / 3);
-        int regW = Math.min(46, tgLeftW / 3);
-        tgHeadW = modeW + regW + 4;
-        addRenderableWidget(Button.builder(Component.literal(fit(tgBlocks ? "Blocks" : "Items", regW - 6)), b -> setTagRegistry(!tgBlocks))
-                .bounds(px + modeW + 2, y, regW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(tgBlocks
-                        ? "Editing block tags (minecraft:mineable/..., c:ores/...). Click for item tags."
-                        : "Editing item tags (what recipes use). Click for block tags.")))
-                .build());
-        addRenderableWidget(Button.builder(Component.literal(fit(tgItemMode ? "By item" : "By tag", modeW - 6)), b -> setTagMode(!tgItemMode))
-                .bounds(px, y, modeW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(tgItemMode
-                        ? "By item: the inspected item's tags, and items that look like the same thing. Click to browse every tag instead."
-                        : "By tag: every item tag in the game. Click to start from an item (the one in the box above) instead.")))
-                .build());
+        // The tool row: how to get at tags, which kind, and the ways to name one.
+        int x = px;
+        Button byItem = button("By item", x, y, fitW("By item"), "By item: the inspected item's tags, and items that look like the same thing.",
+                () -> setTagMode(true));
+        x += byItem.getWidth() + 2;
+        Button byTag = button("By tag", x, y, fitW("By tag"), "By tag: every tag in the game.", () -> setTagMode(false));
+        x += byTag.getWidth() + 6;
+        WorkbenchLook.picked(byItem, tgItemMode);
+        WorkbenchLook.picked(byTag, !tgItemMode);
+        Button registry = dropdown(x, y, cycleW("", "Blocks") + 4, tgBlocks ? "Blocks" : "Items",
+                "Item tags are what recipes use; block tags are minecraft:mineable/..., c:ores/... and the like.",
+                List.of("Items", "Blocks"), tgBlocks ? 1 : 0, i -> {
+                    if (i == 1 != tgBlocks)
+                        setTagRegistry(i == 1);
+                });
+        x += registry.getWidth() + 6;
+        Button names_ = button("Names & IDs", x, y, fitW("Names & IDs"), "Type the tag's id, cycle the names that fit, or let Pick for me choose.",
+                () -> tgView(true, false));
+        x += names_.getWidth() + 2;
+        int newW = Math.min(fitW("+ New tag"), px + pw - x);
+        button("+ New tag", px + pw - newW, y, newW, "Name a new tag", () -> {
+            tgTag = "";
+            tgDetail = null;
+            tgView(true, false);
+            requestTagDetail();
 
-        if (!tgItemMode) {
-            EditBox search = new KitEditBox(WorkbenchLook::theme, font, px + tgHeadW, y, tgLeftW - tgHeadW, 18, Component.literal("Search tags"));
-            search.setMaxLength(100);
-            SearchWords.paged(search, "tags", () -> names(rows(tgList), "tag"));
-            search.setValue(tgQuery);
-            search.setHint(Component.literal(hintFor(search, "search tags", "search")).withStyle(ChatFormatting.DARK_GRAY));
-            search.setResponder(v -> {
-                if (!v.equals(tgQuery))
-                    tgQueryTicks = 8;
+            if (devBox("Tag") != null)
+                setFocused(devBox("Tag"));
+        });
 
-                tgQuery = v;
-                tgScroll = 0;
-            });
-            addRenderableWidget(search);
+        boolean fileThere = tgDetail != null && flag(tgDetail, "file");
+        boolean canWrite = tgPermitted() && !waiting && !tgNorm().isEmpty();
+
+        // Output and Undo on every view of the page.
+        JsonObject t = tgCurrentTarget();
+        outputDropdown(px, actionBarY, 76, tgTargets(), t, t == null ? "" : "Save to " + str(t, "label", "") + ": " + str(t, "hint", ""), i -> {
+            tgOut = i;
+            JsonObject nt = tgCurrentTarget();
+            pickedTarget = nt == null ? null : str(nt, "id", null);
+            rebuildWidgets();
+        });
+        Button undo = button("Undo", px + 78, actionBarY, 40, !tgPermitted()
+                ? "Needs op (permission level from the server config)"
+                : "Delete the tag file this workbench wrote for this tag (everything it added or removed), then reload.",
+                () -> sendTag(DataWorkbenchNetwork.TAG_UNDO, new JsonObject(), "Removing our tag file"));
+        undo.active = canWrite && fileThere;
+        bottomLeftW = 122;
+
+        if (tgNaming)
+            initTagNaming();
+        else if (tgSuggest)
+            initTagReview(canWrite);
+        else {
+            if (!tgItemMode)
+                initTagSearch();
+
+            initTagMain(canWrite);
         }
+    }
 
-        int nameW = Math.min(52, tgRw / 5);
-        String pickLabel = font.width("Pick for me") + 10 <= Math.min(70, tgRw / 5) ? "Pick for me" : "Pick";
-        int pickW = Math.max(font.width(pickLabel) + 10, Math.min(70, tgRw / 5));
-        EditBox tag = new KitEditBox(WorkbenchLook::theme, font, tgRx, y, tgRw - nameW - pickW - 4, 18, Component.literal("Tag"));
+    private void tgView(boolean naming, boolean review) {
+        tgNaming = naming;
+        tgSuggest = review;
+        tgRScroll = 0;
+        tgArmedUntil = 0;
+        rebuildWidgets();
+    }
+
+    private void initTagSearch() {
+        EditBox search = new KitEditBox(WorkbenchLook::theme, font, px, bodyTop + 2, tgLeftW, BAR, Component.literal("Search tags"));
+        search.setMaxLength(100);
+        SearchWords.paged(search, "tags", () -> names(rows(tgList), "tag"));
+        search.setValue(tgQuery);
+        search.setHint(Component.literal(hintFor(search, "search tags", "search")).withStyle(ChatFormatting.DARK_GRAY));
+        search.setResponder(v -> {
+            if (!v.equals(tgQuery))
+                tgQueryTicks = 8;
+
+            tgQuery = v;
+            tgScroll = 0;
+        });
+        addRenderableWidget(search);
+    }
+
+    /** Under the picked tag's members: review the suggestions, collect items by hand, or use the tag in recipes. */
+    private void initTagMain(boolean canWrite) {
+        int x = tgRx + 6, w = tgRw - 12;
+        int y = contentBottom - 40;
+        int bw = (w - 2) / 2;
+        WorkbenchLook.primary(button("Review & add...", x, y, bw, "The items that look like the same thing, to check and add", () -> tgView(false, true)));
+        button("Pick items", x + bw + 2, y, w - bw - 2, "Collect items in the item grid (Ctrl+click), then add them under it", () -> {
+            gridOpen = true;
+            rebuildWidgets();
+        });
+        int nMem = intOr(tgDetail, "membersTotal", 0);
+        tgRep = button("Replace in recipes", x, y + BAR + 2, w, !tgPermitted()
+                ? "Needs op (permission level from the server config)"
+                : tgBlocks ? "Recipes name items: switch to Items to use this."
+                : "Rewrite recipes that name one of this tag's members so they accept the tag instead. The first click counts the recipes, the second writes them (Undo per recipe in the Recipes tab).",
+                this::tgReplaceClicked);
+        tgRep.active = canWrite && !tgBlocks && nMem > 0;
+    }
+
+    private void initTagReview(boolean canWrite) {
+        int nSug = tgAddable().size();
+        int ax = px + pw;
+        tgAllW = 54;
+        ax -= tgAllW;
+        tgAll = button((tgArmed() ? "Confirm (" : "All (") + nSug + ")", ax, actionBarY, tgAllW, !tgPermitted()
+                ? "Needs op (permission level from the server config)"
+                : "Put every listed suggestion in the tag. Click twice to confirm.", this::tgAddAllClicked);
+        tgAll.active = canWrite && nSug > 0;
+        tgAddW = 56;
+        ax -= tgAddW + 2;
+        tgAdd = WorkbenchLook.primary(button("Add (" + tgCheckedAddable().size() + ")", ax, actionBarY, tgAddW, !tgPermitted()
+                ? "Needs op (permission level from the server config)"
+                : "Put the checked suggestions in the tag (one tag file, then a reload). Click a row to check it.", this::tgAddChecked));
+        tgAdd.active = canWrite && !tgCheckedAddable().isEmpty();
+        ax -= 46;
+        button("< Back", ax, actionBarY, 44, "Back to the tag", () -> tgView(false, false));
+        bottomRightW = px + pw - ax + 4;
+    }
+
+    private void initTagNaming() {
+        int y = bodyTop + 2;
+        int nameW = fitW("Names");
+        int pickW = fitW("Pick for me");
+        EditBox tag = new KitEditBox(WorkbenchLook::theme, font, px, y, pw - nameW - pickW - 4, BAR, Component.literal("Tag"));
         tag.setMaxLength(120);
         tag.setValue(tgTag);
         tag.setHint(Component.literal("tag, e.g. c:crops/coffee").withStyle(ChatFormatting.DARK_GRAY));
@@ -3701,129 +4006,56 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             tgArmedUntil = 0;
             tgRepUntil = 0;
         });
-        tag.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(tgItemMode
+        tag.setTooltip(tooltip(tgItemMode
                 ? "The tag to put the checked items under. Type a new name to create the tag."
-                : "The tag shown below. Type a new name to create it.")));
+                : "The tag to work on. Type a new name to create it."));
         addRenderableWidget(tag);
-        JsonArray names = tgArr("names");
-        Button nameBtn = Button.builder(Component.literal(fit("Names", nameW - 6)), b -> {
-                    JsonArray now = tgArr("names");
-
-                    if (now.isEmpty())
-                        return;
-
-                    int i = -1;
-
-                    for (int k = 0; k < now.size(); k++)
-                        if (now.get(k).getAsString().equals(tgNorm()))
-                            i = k;
-
-                    int n = now.size();
-                    int next = i < 0 ? (hasShiftDown() ? n - 1 : 0) : (i + (hasShiftDown() ? n - 1 : 1)) % n;
-                    tgTag = now.get(next).getAsString();
-                    tgNameTicks = -1;
-                    tgDetail = null;
-                    tgArmedUntil = 0;
-                    tgRepUntil = 0;
-                    requestTagDetail();
-                    rebuildWidgets();
-                }).bounds(tgRx + tgRw - nameW, y, nameW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(names.isEmpty()
-                        ? "No tag names to suggest yet."
-                        : "Tag names that fit these items: existing tags first, then common-tag style names. Click cycles, Shift+click back.")))
-                .build();
-        nameBtn.active = !names.isEmpty();
-        addRenderableWidget(nameBtn);
-        tgPickBtn = Button.builder(Component.literal(pickLabel), b -> tgPickClicked())
-                .bounds(tgRx + tgRw - nameW - pickW - 2, y, pickW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(tgItemMode
-                        ? "Fills the box with the tag that fits best: one the similar items already share, one named like this item, or the pattern of its own tags. Does nothing when there is no good guess."
-                        : "Needs By item: a guess comes from the item's own tags and the similar items.")))
-                .build();
+        tgPickBtn = button("Pick for me", px + pw - nameW - pickW - 2, y, pickW, tgItemMode
+                ? "Fills the box with the tag that fits best: one the similar items already share, one named like this item, or the pattern of its own tags. Does nothing when there is no good guess."
+                : "Needs By item: a guess comes from the item's own tags and the similar items.", this::tgPickClicked);
         tgPickBtn.active = tgDetail != null && !tgDetail.has("error");
-        addRenderableWidget(tgPickBtn);
+        JsonArray names = tgArr("names");
+        Button nameBtn = button("Names", px + pw - nameW, y, nameW, names.isEmpty()
+                ? "No tag names to suggest yet."
+                : "Tag names that fit these items: existing tags first, then common-tag style names. Click cycles, Shift+click back.", () -> {
+            JsonArray now = tgArr("names");
 
-        // Row 2: view toggle (Suggest / Members) and Replace in recipes.
-        y += 22;
-        boolean fileThere = tgDetail != null && flag(tgDetail, "file");
-        boolean canWrite = tgPermitted() && !waiting && !tgNorm().isEmpty();
-        int nSug = tgAddable().size();
-        int nMem = intOr(tgDetail, "membersTotal", 0);
-        int viewW = Math.min(96, Math.max(70, tgRw * 42 / 100));
-        addRenderableWidget(Button.builder(Component.literal(fit(tgSuggest ? "Suggest (" + nSug + ")" : "Members (" + nMem + ")", viewW - 6)), b -> {
-                    tgSuggest = !tgSuggest;
-                    tgRScroll = 0;
-                    tgArmedUntil = 0;
-                    rebuildWidgets();
-                }).bounds(tgRx, y, viewW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(tgSuggest
-                        ? "Showing items that look like the same thing. Click to see the tag's members instead."
-                        : "Showing the tag's members. Click to see items that look like the same thing.")))
-                .build());
+            if (now.isEmpty())
+                return;
 
-        int repW = tgRw - viewW - 4;
-        tgRep = Button.builder(Component.literal(fit("Replace in recipes", repW - 6)), b -> tgReplaceClicked())
-                .bounds(tgRx + viewW + 4, y, repW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(!tgPermitted()
-                        ? "Needs op (permission level from the server config)"
-                        : tgBlocks ? "Recipes name items: switch to Items to use this."
-                        : "Rewrite recipes that name one of this tag's members so they accept the tag instead. The first click counts the recipes, the second writes them (Undo per recipe in the Recipes tab).")))
-                .build();
-        tgRep.active = canWrite && !tgBlocks && nMem > 0;
-        addRenderableWidget(tgRep);
+            int i = -1;
 
-        // Unified bottom bar: Output target, Undo, Add (n), All (n).
-        int right = px + pw, ax = right;
-        tgAllW = 54;
-        ax -= tgAllW;
-        tgAll = Button.builder(Component.literal(fit((tgArmed() ? "Confirm (" : "All (") + nSug + ")", tgAllW - 6)), b -> tgAddAllClicked())
-                .bounds(ax, actionBarY, tgAllW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(!tgPermitted()
-                        ? "Needs op (permission level from the server config)"
-                        : "Put every listed suggestion in the tag. Click twice to confirm.")))
-                .build();
-        tgAll.active = canWrite && tgSuggest && nSug > 0;
-        addRenderableWidget(tgAll);
+            for (int k = 0; k < now.size(); k++)
+                if (now.get(k).getAsString().equals(tgNorm()))
+                    i = k;
 
-        tgAddW = 56;
-        ax -= tgAddW + 2;
-        tgAdd = WorkbenchLook.primary(Button.builder(Component.literal(fit("Add (" + tgCheckedAddable().size() + ")", tgAddW - 6)), b -> tgAddChecked())
-                .bounds(ax, actionBarY, tgAddW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(!tgPermitted()
-                        ? "Needs op (permission level from the server config)"
-                        : "Put the checked suggestions in the tag (one tag file, then a reload). Click a row to check it.")))
-                .build());
-        tgAdd.active = canWrite && tgSuggest && !tgCheckedAddable().isEmpty();
-        addRenderableWidget(tgAdd);
+            int n = now.size();
+            int next = i < 0 ? (hasShiftDown() ? n - 1 : 0) : (i + (hasShiftDown() ? n - 1 : 1)) % n;
+            tgTag = now.get(next).getAsString();
+            tgNameTicks = -1;
+            tgDetail = null;
+            tgArmedUntil = 0;
+            tgRepUntil = 0;
+            requestTagDetail();
+            rebuildWidgets();
+        });
+        nameBtn.active = !names.isEmpty();
+        WorkbenchLook.primary(button("Done", px + pw - 50, actionBarY, 50, "Back to the tag", () -> tgView(false, false)));
+        bottomRightW = 54;
+    }
 
-        int undoW = 40;
-        ax -= undoW + 2;
-        Button undo = Button.builder(Component.literal(fit("Undo", undoW - 6)), b -> {
-                    JsonObject body = new JsonObject();
-                    sendTag(DataWorkbenchNetwork.TAG_UNDO, body, "Removing our tag file");
-                }).bounds(ax, actionBarY, undoW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(!tgPermitted()
-                        ? "Needs op (permission level from the server config)"
-                        : "Delete the tag file this workbench wrote for this tag (everything it added or removed), then reload.")))
-                .build();
-        undo.active = canWrite && fileThere;
-        addRenderableWidget(undo);
+    /** The rows of the right-hand list: suggestions in the review view, else the members with the inspected item first. */
+    private List<JsonObject> tgShownRows() {
+        if (tgSuggest)
+            return tgRows("suggestions");
 
-        JsonObject t = tgCurrentTarget();
-        int outW = Math.min(72, Math.max(52, font.width(t == null ? "-" : str(t, "label", "?")) + 10));
-        ax -= outW + 2;
-        Button out = Button.builder(Component.literal(fit(t == null ? "-" : str(t, "label", "?"), outW - 6)), b -> {
-                    tgOut = (tgOut + 1) % Math.max(1, tgTargets().size());
-                    JsonObject nt = tgCurrentTarget();
-                    pickedTarget = nt == null ? null : str(nt, "id", null);
-                    rebuildWidgets();
-                }).bounds(ax, actionBarY, outW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(t == null ? ""
-                        : "Save to " + str(t, "label", "") + ": " + str(t, "hint", "") + ". Click to change.")))
-                .build();
-        out.active = tgTargets().size() > 1;
-        addRenderableWidget(out);
-        bottomRightW = right - ax + 4;
+        List<JsonObject> rows = new ArrayList<>(tgRows("members"));
+        String own = tgItemMode ? tgItemId() : "";
+
+        if (!own.isEmpty())
+            rows.sort(java.util.Comparator.comparing(r -> !own.equals(str(r, "item", ""))));
+
+        return rows;
     }
 
     private boolean tgRepArmed() {
@@ -3933,23 +4165,18 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     }
 
     private int tgLeftVisible() {
-        return Math.max(1, (contentBottom - tgLTop - 10) / TAG_ROW);
+        return Math.max(1, (tgLBottom - tgLTop - 10) / TAG_ROW);
     }
 
     private int tgRightVisible() {
-        return Math.max(1, (contentBottom - tgRTop - 10) / TAG_ROW);
+        return Math.max(1, (tgRBottom - tgRTop - 10) / TAG_ROW);
     }
 
-    /** Remove box of a visible left row (By item only): {x, y, w, h}. */
-    private int[] tgLeftButton(int i) {
-        int w = 44, h = 14;
-        return new int[]{px + tgLeftW - w - 2, tgLTop + i * TAG_ROW + 3, w, h};
-    }
 
     /** Add / Remove box of a visible right row: {x, y, w, h}. */
     private int[] tgRightButton(int i) {
         int w = 42, h = 14;
-        return new int[]{tgRx + tgRw - w - 2, tgRTop + i * TAG_ROW + 3, w, h};
+        return new int[]{tgRx + tgRw - w - 3, tgRTop + i * TAG_ROW + 3, w, h};
     }
 
     /** The reason from the server with a tag id turned into words ("also in c:seeds" -> "also in Seeds"). */
@@ -3969,13 +4196,13 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     private void renderTags(GuiGraphics g, int mouseX, int mouseY) {
         if (tgAdd != null) {
             tgAdd.setMessage(Component.literal(fit("Add (" + tgCheckedAddable().size() + ")", tgAddW - 6)));
-            tgAdd.active = tgPermitted() && !waiting && !tgNorm().isEmpty() && tgSuggest && !tgCheckedAddable().isEmpty();
+            tgAdd.active = tgPermitted() && !waiting && !tgNorm().isEmpty() && !tgCheckedAddable().isEmpty();
         }
 
         if (tgAll != null) {
             int n = tgAddable().size();
             tgAll.setMessage(Component.literal(fit((tgArmed() ? "Confirm (" : "All (") + n + ")", tgAllW - 6)));
-            tgAll.active = tgPermitted() && !waiting && !tgNorm().isEmpty() && tgSuggest && n > 0;
+            tgAll.active = tgPermitted() && !waiting && !tgNorm().isEmpty() && n > 0;
         }
 
         if (tgRep != null) {
@@ -3997,7 +4224,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         if (tgPickBtn != null)
             tgPickBtn.active = tgDetail != null && !tgDetail.has("error");
 
-        if (tgDetail != null && !tgDetail.has("error")) {
+        if ((tgSuggest || tgNaming) && tgDetail != null && !tgDetail.has("error")) {
             JsonObject ty = tgTyped();
             String near = str(ty, "near", "");
             List<JsonObject> cands = tgRows("candidates");
@@ -4028,20 +4255,20 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             int undoW = undoText.isEmpty() ? 0 : font.width(undoText) + 4;
             String shown = fit(live, tgRw - undoW - 6);
             tgLiveShown = shown;
-            WorkbenchUi.text(g, font, shown, tgRx + 1, contentTop + TG_LIVE_Y + 1, liveColor);
+            WorkbenchUi.text(g, font, shown, tgRx + 1, tgLiveY + 1, liveColor);
 
-            if (!shown.equals(live) && mouseX >= tgRx && mouseX < tgRx + tgRw - undoW && mouseY >= contentTop + TG_LIVE_Y && mouseY < contentTop + TG_LIVE_Y + 10)
+            if (!shown.equals(live) && mouseX >= tgRx && mouseX < tgRx + tgRw - undoW && mouseY >= tgLiveY && mouseY < tgLiveY + 10)
                 hover = Tip.of(live);
 
             if (!near.isEmpty() && !flag(ty, "exists") && !tgNorm().isEmpty())
-                tgNearRect = new int[]{tgRx, contentTop + TG_LIVE_Y, Math.min(tgRw - undoW, font.width(shown) + 2), 10};
+                tgNearRect = new int[]{tgRx, tgLiveY, Math.min(tgRw - undoW, font.width(shown) + 2), 10};
 
             if (autos > 0) {
                 int ux = tgRx + tgRw - undoW + 2;
-                boolean uh = mouseX >= ux - 2 && mouseX < tgRx + tgRw && mouseY >= contentTop + TG_LIVE_Y - 1 && mouseY < contentTop + TG_LIVE_Y + 10;
-                WorkbenchUi.text(g, font, undoText, ux, contentTop + TG_LIVE_Y + 1, uh ? 0xFFFFFF : 0x9FC8E8);
-                WorkbenchUi.fill(g, ux, contentTop + TG_LIVE_Y + 10, ux + font.width(undoText), contentTop + TG_LIVE_Y + 11, uh ? 0xFFFFFFFF : 0xFF9FC8E8);
-                tgUndoAutoRect = new int[]{ux - 2, contentTop + TG_LIVE_Y - 1, tgRx + tgRw - ux + 2, 12};
+                boolean uh = mouseX >= ux - 2 && mouseX < tgRx + tgRw && mouseY >= tgLiveY - 1 && mouseY < tgLiveY + 10;
+                WorkbenchUi.text(g, font, undoText, ux, tgLiveY + 1, uh ? 0xFFFFFF : 0x9FC8E8);
+                WorkbenchUi.fill(g, ux, tgLiveY + 10, ux + font.width(undoText), tgLiveY + 11, uh ? 0xFFFFFFFF : 0xFF9FC8E8);
+                tgUndoAutoRect = new int[]{ux - 2, tgLiveY - 1, tgRx + tgRw - ux + 2, 12};
 
                 if (uh)
                     hover = new Tip().title("Uncheck what was checked for you", 0x9FC8E8)
@@ -4085,93 +4312,38 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             }
         }
 
-        // ---- left: tags ----
-        WorkbenchLook.inset(g, px, tgLTop - 2, px + tgLeftW, contentBottom + 2);
+        if (tgNaming) {
+            note(g, "Type a tag id, pick one of the names that fit, or click a suggestion above. A new name creates the tag.",
+                    px, tgRTop + 2, pw, WorkbenchUi.MUTED);
 
-        if (tgItemMode) {
-            int ix = px + tgHeadW;
+            if (hover != null)
+                drawTip(g, hover, mouseX, mouseY);
 
-            if (stack.isEmpty())
-                WorkbenchUi.text(g, font, fit("No item yet", px + tgLeftW - ix), ix, contentTop + 5, 0xA0A0A0);
-            else if (tgBlocks && tgItemId().isEmpty())
-                WorkbenchUi.text(g, font, fit("No block", px + tgLeftW - ix), ix, contentTop + 5, 0xFFB050);
-            else {
-                tgIcon(g, tgItemId().isEmpty() ? BuiltInRegistries.ITEM.getKey(stack.getItem()).toString() : tgItemId(), ix, contentTop + 1);
-                WorkbenchUi.text(g, font, fit(stack.getHoverName().getString(), px + tgLeftW - ix - 20), ix + 20, contentTop + 5, 0xFFFFFF);
-            }
-        }
-
-        List<JsonObject> left = tgLeftRows();
-        int lv = tgLeftVisible();
-        tgScroll = Math.max(0, Math.min(tgScroll, left.size() - lv));
-
-        if (left.isEmpty()) {
-            String msg = tgItemMode ? (stack.isEmpty() ? "Inspect an item above." : tgItemId().isEmpty() ? "That item places no block." : tgDetail == null ? "Loading..." : "This item is in no tag.")
-                    : tgList == null ? (tgListWaiting || tgRetryTicks > 0 ? "Loading the tags..." : "Nothing loaded yet.")
-                    : tgList.has("error") ? str(tgList, "error", "") : "No tag matches.";
-            note(g, msg, px + 4, tgLTop + 2, tgLeftW - 8, 0xA0A0A0);
+            return;
         }
 
         String sel = tgNorm();
 
-        for (int i = 0; i < lv && i + tgScroll < left.size(); i++) {
-            JsonObject r = left.get(i + tgScroll);
-            String tag = str(r, "tag", "?");
-            int y = tgLTop + i * TAG_ROW;
-            boolean rowHover = mouseX >= px && mouseX < px + tgLeftW && mouseY >= y && mouseY < y + TAG_ROW;
-
-            if (tag.equals(sel))
-                WorkbenchUi.fill(g, px + 1, y, px + tgLeftW - 1, y + TAG_ROW, 0x40FFD060);
-            else if (rowHover)
-                WorkbenchUi.fill(g, px + 1, y, px + tgLeftW - 1, y + TAG_ROW, 0x30FFFFFF);
-            else if (i % 2 == 1)
-                WorkbenchUi.fill(g, px + 1, y, px + tgLeftW - 1, y + TAG_ROW, 0x14FFFFFF);
-
-            g.renderItem(tagIcon, px + 1, y + 2);
-            int right = tgItemMode ? tgLeftButton(i)[0] - 4 : px + tgLeftW - 2;
-            boolean ours = flag(r, "ours");
-
-            if (ours)
-                right = tag(g, flag(r, "pending") ? "Not reloaded" : flag(r, "emptied") ? "Emptied" : "Edited", right, y + 1, 0xFFD060) - 2;
-
-            int tx = px + 21;
-            WorkbenchUi.text(g, font, fit(DataWorkbenchNames.words(DataWorkbenchNames.path(tag)), right - tx), tx, y + 1, 0xFFFFFF);
-            int cnt = intOr(r, "count", 0);
-            int subRight = tgItemMode ? tgLeftButton(i)[0] - 4 : px + tgLeftW - 2;
-            WorkbenchUi.text(g, font, fit(DataWorkbenchNames.mod(DataWorkbenchNames.namespace(tag)) + "  ·  " + cnt + (cnt == 1 ? " item" : " items"),
-                    subRight - tx), tx, y + 10, 0x909090);
-
-            if (tgItemMode) {
-                int[] bt = tgLeftButton(i);
-                Tip tip = permitted ? new Tip().title("Take " + stackName() + " out of this tag", 0xFF9090)
-                        .note(ours ? "Drops it from the tag file this workbench wrote." : "Writes it into the remove list of our tag file for this tag, which hides it from the tag.", 0xC0C0C0)
-                        : new Tip().title("Needs op", 0xFF8080);
-                Tip over = drawRowButton(g, bt[0], bt[1], bt[2], bt[3], "Remove", permitted, mouseX, mouseY, tip, null);
-
-                if (over != null)
-                    hover = over;
-            }
-
-            if (hover == null && rowHover && !(tgItemMode && mouseX >= tgLeftButton(i)[0])) {
-                Tip t = new Tip().title(DataWorkbenchNames.words(DataWorkbenchNames.path(tag)), 0xFFFFFF)
-                        .field("From", DataWorkbenchNames.mod(DataWorkbenchNames.namespace(tag)))
-                        .field("Items", Integer.toString(cnt));
-
-                if (ours)
-                    t.note(flag(r, "emptied") ? "Emptied by this workbench: the tag stays, with no members." : "Edited by this workbench.", 0xFFD060);
-
-                hover = t.gap().id(tag);
-            }
-        }
-
-        String lfoot = tgItemMode ? left.size() + " tag(s)"
-                : tgList == null ? "" : left.isEmpty() ? intOr(tgList, "total", 0) + " in all"
-                : (tgScroll + 1) + "-" + Math.min(left.size(), tgScroll + lv) + " of " + left.size() + " shown, " + intOr(tgList, "total", 0) + " in all";
-        WorkbenchUi.text(g, font, fit(lfoot, tgLeftW - 6), px + 3, contentBottom - 8, 0x808080);
+        if (!tgSuggest)
+            hover = renderTagList(g, mouseX, mouseY, hover);
 
         // ---- right: members or suggestions ----
-        WorkbenchLook.inset(g, tgRx, tgRTop - 2, px + pw, contentBottom + 2);
-        List<JsonObject> rows = tgRows(tgSuggest ? "suggestions" : "members");
+        if (!tgSuggest) {
+            WorkbenchLook.card(g, tgRx, bodyTop + 2, px + pw, contentBottom);
+            int members = intOr(tgDetail, "membersTotal", 0), suggested = tgAddable().size();
+            WorkbenchUi.text(g, font, fit(sel.isEmpty() ? "No tag picked" : sel, tgRw - 12), tgRx + 6, bodyTop + 7, 0xFFFFFF);
+
+            if (tgDetail != null && !tgDetail.has("error"))
+                WorkbenchUi.text(g, font, fit(members + (members == 1 ? " member" : " members")
+                        + (intOr(tgDetail, "removedByUs", 0) > 0 ? ", " + intOr(tgDetail, "removedByUs", 0) + " hidden by us" : ""), tgRw - 12),
+                        tgRx + 6, bodyTop + 17, 0x909090);
+
+            WorkbenchLook.divider(g, tgRx + 6, contentBottom - 53, tgRw - 12);
+            WorkbenchUi.text(g, font, fit(suggested + (suggested == 1 ? " suggested match" : " suggested matches"), tgRw - 12),
+                    tgRx + 6, contentBottom - 50, suggested > 0 ? 0xFFD060 : 0x909090);
+        }
+
+        List<JsonObject> rows = tgShownRows();
         int rv = tgRightVisible();
         tgRScroll = Math.max(0, Math.min(tgRScroll, rows.size() - rv));
 
@@ -4275,10 +4447,73 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         int total = tgSuggest ? rows.size() : intOr(tgDetail, "membersTotal", rows.size());
         String foot = tgDetail == null ? "" : rows.isEmpty() ? "0 " + what : (tgRScroll + 1) + "-" + Math.min(rows.size(), tgRScroll + rv) + " of " + total + " " + what
                 + (tgDetail != null && intOr(tgDetail, "removedByUs", 0) > 0 ? ", " + intOr(tgDetail, "removedByUs", 0) + " hidden by us" : "");
-        WorkbenchUi.text(g, font, fit(foot, tgRw - 6), tgRx + 3, contentBottom - 8, 0x808080);
+        // Under the members the count is already in the card's title: only a list that scrolls needs to say where it is.
+        if (tgSuggest || rows.size() > rv)
+            WorkbenchUi.text(g, font, fit(foot, tgRw - 6), tgRx + 3, tgRBottom - 8, 0x808080);
 
         if (hover != null)
             drawTip(g, hover, mouseX, mouseY);
+    }
+
+    /** By item: the inspected item's tags. By tag: every tag. Returns the tooltip to show. */
+    private Tip renderTagList(GuiGraphics g, int mouseX, int mouseY, Tip hover) {
+        List<JsonObject> left = tgLeftRows();
+        int lv = tgLeftVisible();
+        tgScroll = Math.max(0, Math.min(tgScroll, left.size() - lv));
+
+        if (left.isEmpty()) {
+            String msg = tgItemMode ? (stack.isEmpty() ? "Inspect an item above." : tgItemId().isEmpty() ? "That item places no block." : tgDetail == null ? "Loading..." : "This item is in no tag.")
+                    : tgList == null ? (tgListWaiting || tgRetryTicks > 0 ? "Loading the tags..." : "Nothing loaded yet.")
+                    : tgList.has("error") ? str(tgList, "error", "") : "No tag matches.";
+            note(g, msg, px + 4, tgLTop + 2, tgLeftW - 8, 0xA0A0A0);
+        }
+
+        String sel = tgNorm();
+
+        for (int i = 0; i < lv && i + tgScroll < left.size(); i++) {
+            JsonObject r = left.get(i + tgScroll);
+            String tag = str(r, "tag", "?");
+            int y = tgLTop + i * TAG_ROW;
+            boolean rowHover = mouseX >= px && mouseX < px + tgLeftW && mouseY >= y && mouseY < y + TAG_ROW;
+
+            if (tag.equals(sel))
+                WorkbenchLook.pickedRow(g, px, y, px + tgLeftW, y + TAG_ROW);
+            else if (rowHover)
+                WorkbenchUi.fill(g, px + 1, y, px + tgLeftW - 1, y + TAG_ROW, 0x30FFFFFF);
+            else if (i % 2 == 1)
+                WorkbenchUi.fill(g, px + 1, y, px + tgLeftW - 1, y + TAG_ROW, 0x14FFFFFF);
+
+            g.renderItem(tagIcon, px + 1, y + 2);
+            int right = px + tgLeftW - 2;
+            boolean ours = flag(r, "ours");
+
+            if (ours)
+                right = tag(g, flag(r, "pending") ? "Not reloaded" : flag(r, "emptied") ? "Emptied" : "Edited", right, y + 1, 0xFFD060) - 2;
+
+            int tx = px + 21;
+            WorkbenchUi.text(g, font, fit(DataWorkbenchNames.words(DataWorkbenchNames.path(tag)), right - tx), tx, y + 1, 0xFFFFFF);
+            int cnt = intOr(r, "count", 0);
+            WorkbenchUi.text(g, font, fit(DataWorkbenchNames.mod(DataWorkbenchNames.namespace(tag)) + "  ·  " + cnt + (cnt == 1 ? " item" : " items"),
+                    px + tgLeftW - 2 - tx), tx, y + 10, 0x909090);
+
+            if (hover == null && rowHover) {
+                Tip t = new Tip().title(DataWorkbenchNames.words(DataWorkbenchNames.path(tag)), 0xFFFFFF)
+                        .field("From", DataWorkbenchNames.mod(DataWorkbenchNames.namespace(tag)))
+                        .field("Items", Integer.toString(cnt));
+
+                if (ours)
+                    t.note(flag(r, "emptied") ? "Emptied by this workbench: the tag stays, with no members." : "Edited by this workbench.", 0xFFD060);
+
+                hover = t.gap().id(tag);
+            }
+        }
+
+        String lfoot = tgItemMode ? left.size() + " tag(s)"
+                : tgList == null ? "" : left.isEmpty() ? intOr(tgList, "total", 0) + " in all"
+                : (tgScroll + 1) + "-" + Math.min(left.size(), tgScroll + lv) + " of " + left.size() + " shown, " + intOr(tgList, "total", 0) + " in all";
+        WorkbenchUi.text(g, font, fit(lfoot, tgLeftW - 6), px + 3, tgLBottom - 8, 0x808080);
+
+        return hover;
     }
 
     private String stackName() {
@@ -4307,7 +4542,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         }
 
         // Left list.
-        if (mouseX >= px && mouseX < px + tgLeftW && mouseY >= tgLTop && mouseY < tgLTop + tgLeftVisible() * TAG_ROW) {
+        if (!tgSuggest && !tgNaming && mouseX >= px && mouseX < px + tgLeftW && mouseY >= tgLTop && mouseY < tgLTop + tgLeftVisible() * TAG_ROW) {
             int i = (int) ((mouseY - tgLTop) / TAG_ROW);
             List<JsonObject> left = tgLeftRows();
 
@@ -4316,27 +4551,14 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
             String tag = str(left.get(i + tgScroll), "tag", "");
 
-            if (tgItemMode) {
-                int[] bt = tgLeftButton(i);
-
-                if (mouseX >= bt[0] && mouseX < bt[0] + bt[2] && mouseY >= bt[1] && mouseY < bt[1] + bt[3]) {
-                    if (tgPermitted() && !waiting && !tgItemId().isEmpty()) {
-                        tgTag = tag;
-                        tgRemoveOne(tgItemId());
-                    }
-
-                    return true;
-                }
-            }
-
             selectTag(tag);
             return true;
         }
 
         // Right list.
-        if (mouseX >= tgRx && mouseX < px + pw && mouseY >= tgRTop && mouseY < tgRTop + tgRightVisible() * TAG_ROW) {
+        if (!tgNaming && mouseX >= tgRx && mouseX < px + pw && mouseY >= tgRTop && mouseY < tgRTop + tgRightVisible() * TAG_ROW) {
             int i = (int) ((mouseY - tgRTop) / TAG_ROW);
-            List<JsonObject> rows = tgRows(tgSuggest ? "suggestions" : "members");
+            List<JsonObject> rows = tgShownRows();
 
             if (i + tgRScroll >= rows.size())
                 return false;
@@ -4460,71 +4682,63 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         return System.currentTimeMillis() < bArmedUntil;
     }
 
+    /** The scan has run and found nothing at all. */
+    private boolean brokenClean() {
+        return broken != null && !broken.has("error") && broken.has("rows") && broken.getAsJsonArray("rows").isEmpty() && bQuery.isBlank();
+    }
+
     private void initBroken() {
         int y = contentTop;
-        int refW = 54;
-        int searchW = pw - refW - 2;
-
-        EditBox search = new KitEditBox(WorkbenchLook::theme, font, px, y, searchW, 18, Component.literal("Search"));
+        EditBox search = new KitEditBox(WorkbenchLook::theme, font, px, y, 60, BAR, Component.literal("Search"));
         search.setMaxLength(100);
         SearchWords.paged(search, "broken", () -> names(rows(broken), "id", "source", "error"));
         search.setValue(bQuery);
-        search.setHint(Component.literal("filter by id, pack or error").withStyle(ChatFormatting.DARK_GRAY));
         search.setResponder(v -> {
-            if (!v.equals(bQuery))
-                bQueryTicks = 8;
+            // Laying the row out moves the cursor, which calls this too: that is not typing, and must not undo Confirm or the scroll.
+            if (v.equals(bQuery))
+                return;
 
+            bQueryTicks = 8;
             bQuery = v;
             bScroll = 0;
             bArmedUntil = 0;
         });
-        addRenderableWidget(search);
-        int x = px + searchW + 2;
 
-        Button refresh = Button.builder(Component.literal(fit("Refresh", refW - 6)), b -> requestBroken()).bounds(x, y, refW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Scan again (after a /reload or a pack change)")))
-                .build();
+        JsonObject t = bCurrentTarget();
+        Button out = outputDropdown(0, 0, cycleW("", "Datapack"), bTargets(), t, t == null ? ""
+                : "Fixes are written to " + str(t, "label", "") + ": " + str(t, "hint", "")
+                        + ". A fix is a recipe file at the same id, which replaces the broken one.", i -> {
+            bTarget = i;
+            JsonObject nt = bCurrentTarget();
+            pickedTarget = nt == null ? null : str(nt, "id", null);
+            rebuildWidgets();
+        });
+        Button refresh = button("Refresh", 0, 0, fitW("Refresh"), "Scan again (after a /reload or a pack change)", this::requestBroken);
         refresh.active = !brokenWaiting && !waiting;
-        addRenderableWidget(refresh);
+
+        // Fix all only when there is something it could fix.
+        int n = brokenFixable(brokenRows());
+
+        if (n > 0) {
+            bFixW = fitW("Confirm (" + n + ")") + 12;
+            Button fixAll = WorkbenchLook.primary(button((bArmed() ? "Confirm (" : "Fix all (") + n + ")", 0, 0, bFixW, !bPermitted()
+                    ? "Needs op (permission level from the server config)"
+                    : "Apply the suggested fix of every recipe in the list that has one (repairs and missing-mod guards, never Disable). "
+                            + "Click twice to confirm.", this::brokenFixAllClicked));
+            fixAll.active = bPermitted() && !waiting && !brokenWaiting;
+            bFixAll = fixAll;
+            placeTools(search, out, refresh, fixAll);
+        }
+        else
+            placeTools(search, out, refresh);
+
+        addRenderableWidget(search);
+        search.setHint(Component.literal(hintFor(search, "filter by id, pack or error", "id, pack or error", "search")).withStyle(ChatFormatting.DARK_GRAY));
 
         bListTop = y + 24;
         // List on top, the selected recipe's error and fixes below it.
-        int listRows = Math.max(3, (contentBottom - bListTop - 10) / BROKEN_ROW / 3);
-        bListBottom = bSelected.isEmpty() ? contentBottom - 12 : bListTop + listRows * BROKEN_ROW;
-
-        // Unified bottom bar: Output target, Fix all (N).
-        int right = px + pw, ax = right;
-        int fixW = 88;
-        int n = brokenFixable(brokenRows());
-        ax -= fixW;
-        Button fixAll = WorkbenchLook.primary(Button.builder(Component.literal(fit((bArmed() ? "Confirm (" : "Fix all (") + n + ")", fixW - 6)), b -> brokenFixAllClicked())
-                .bounds(ax, actionBarY, fixW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(!bPermitted()
-                        ? "Needs op (permission level from the server config)"
-                        : "Apply the suggested fix of every recipe in the list that has one (repairs and missing-mod guards, never Disable). "
-                                + "Click twice to confirm.")))
-                .build());
-        fixAll.active = bPermitted() && n > 0 && !waiting && !brokenWaiting;
-        addRenderableWidget(fixAll);
-        bFixAll = fixAll;
-        bFixW = fixW;
-
-        JsonObject t = bCurrentTarget();
-        int outW = Math.min(72, Math.max(52, font.width(t == null ? "-" : str(t, "label", "?")) + 10));
-        ax -= outW + 2;
-        Button out = Button.builder(Component.literal(fit(t == null ? "-" : str(t, "label", "?"), outW - 6)), b -> {
-                    bTarget = (bTarget + 1) % Math.max(1, bTargets().size());
-                    JsonObject nt = bCurrentTarget();
-                    pickedTarget = nt == null ? null : str(nt, "id", null);
-                    rebuildWidgets();
-                }).bounds(ax, actionBarY, outW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(t == null ? ""
-                        : "Fixes are written to " + str(t, "label", "") + ": " + str(t, "hint", "")
-                                + ". A fix is a recipe file at the same id, which replaces the broken one. Click to change.")))
-                .build();
-        out.active = bTargets().size() > 1;
-        addRenderableWidget(out);
-        bottomRightW = right - ax + 4;
+        int listRows = Math.max(3, (contentBottom - bListTop) / BROKEN_ROW / 3);
+        bListBottom = bSelected.isEmpty() ? contentBottom : bListTop + listRows * BROKEN_ROW;
     }
 
     private void brokenFixAllClicked() {
@@ -4625,6 +4839,10 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     /** Fix buttons of the detail pane, as laid out by the last render: {x, y, w, h} per fix, in detail order. */
     private final List<int[]> bFixBoxes = new ArrayList<>();
 
+    private void centred(GuiGraphics g, String text, int cx, int y, int color) {
+        WorkbenchUi.text(g, font, text, cx - font.width(text) / 2, y, color);
+    }
+
     private void renderBroken(GuiGraphics g, int mouseX, int mouseY) {
         List<JsonObject> rows = brokenRows();
 
@@ -4634,7 +4852,22 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             bFixAll.active = bPermitted() && n > 0 && !waiting && !brokenWaiting;
         }
 
-        WorkbenchLook.inset(g, lx - 2, bListTop - 2, lx + lw + 2, bListBottom + 2);
+        if (brokenClean()) {
+            int cx = px + pw / 2, cy = (bListTop + contentBottom) / 2;
+            bigIcon(g, new ItemStack(net.minecraft.world.item.Items.EMERALD), cx - 16, cy - 50, 2);
+            centred(g, "No broken recipes", cx, cy - 8, WorkbenchUi.GOOD);
+            int y = cy + 8;
+
+            for (String line : wrap("Every recipe loaded or was switched off on purpose.", pw - 8))
+                centred(g, line, cx, y += 10, WorkbenchUi.MUTED);
+
+            y += 6;
+
+            for (String line : wrap("If a recipe fails, select it here to see the error and suggested fix.", pw - 8))
+                centred(g, line, cx, y += 10, WorkbenchUi.MUTED);
+
+            return;
+        }
         List<Entry> entries = brokenEntries();
         bScroll = Math.max(0, Math.min(bScroll, maxScroll(entries, bListBottom - bListTop, BROKEN_ROW)));
         Tip hover = null;
@@ -4703,17 +4936,8 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
                 hover = brokenTip(r);
         }
 
-        int total = broken == null || !broken.has("total") ? 0 : broken.get("total").getAsInt();
-        int fixable = broken == null || !broken.has("fixable") ? 0 : broken.get("fixable").getAsInt();
-        String foot = broken == null ? "" : total + " broken recipes · " + fixable + " with a suggested fix"
-                + (rows.size() < total ? " · " + rows.size() + " shown" : "");
-
-        if (bSelected.isEmpty())
-            WorkbenchUi.text(g, font, fit(foot, lw - 4), lx + 1, contentBottom - 8, 0x808080);
-        else {
-            WorkbenchUi.text(g, font, fit(foot, lw - 4), lx + 1, bListBottom + 4, 0x808080);
-            hover = renderBrokenDetail(g, mouseX, mouseY, bListBottom + 16, hover);
-        }
+        if (!bSelected.isEmpty())
+            hover = renderBrokenDetail(g, mouseX, mouseY, bListBottom + 6, hover);
 
         if (hover != null)
             drawTip(g, hover, mouseX, mouseY);
@@ -4872,41 +5096,32 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     }
 
     private void renderPage(GuiGraphics g, int mouseX, int mouseY) {
-        // Top bar chrome: brand above sidebar, page title + picked item (or subtitle), and global controls divider.
-        WorkbenchUi.text(g, font, fit("WORKBENCH", railW - 4), margin + 3, top + 5, WorkbenchUi.panelMuted(), false);
-
-        if (gridW > 0)
-            WorkbenchUi.text(g, font, fit("ITEMS", gridW - 4), gridX + 2, top + 5, WorkbenchUi.panelMuted(), false);
-
-        String pTitle = pageTitle();
-        WorkbenchUi.text(g, font, pTitle, px, top + 5, WorkbenchUi.panelTitle(), false);
-
+        // Top bar: the picked item, then the global controls.
         if (headerIconX >= 0) {
             WorkbenchLook.inset(g, headerIconX, top, headerIconX + 18, top + 18);
 
             if (!stack.isEmpty())
                 g.renderItem(stack, headerIconX + 1, top + 1);
+
+            if (headerNameW > 0)
+                WorkbenchUi.text(g, font, fit(stack.getHoverName().getString(), headerNameW), headerIconX + 22, top + 5, WorkbenchUi.panelText(), false);
         }
 
-        String sub = pageSubtitle();
-        int subX = px + font.width(pTitle) + 6;
-        int subW = (headerIconX >= 0 ? headerIconX : globalLeft - 10) - subX;
+        WorkbenchLook.verticalDivider(g, globalLeft - 4, top + 1, 16);
+        WorkbenchLook.divider(g, margin, navTop - 4, width - margin * 2);
+        boolean page = simpleTab() && !picking();
 
-        if (headerSub && !sub.isEmpty() && subW > 30)
-            WorkbenchUi.text(g, font, fit("·  " + sub, subW), subX, top + 5, WorkbenchUi.panelMuted(), false);
-
-        if (globalLeft > px)
-            WorkbenchLook.verticalDivider(g, globalLeft - 3, top + 1, 16);
-
-        WorkbenchLook.divider(g, margin, contentTop - 4, width - margin * 2);
-        WorkbenchLook.divider(g, px, actionBarY - 4, pw);
+        if (page)
+            renderTitle(g, mouseX, mouseY);
+        else
+            WorkbenchLook.divider(g, px, actionBarY - 4, pw);
 
         if (reloadButton != null) {
             reloadButton.setMessage(unreloaded ? Component.literal("Reload*").withStyle(ChatFormatting.GOLD) : Component.literal("Reload"));
             reloadButton.active = !waiting;
         }
 
-        if (gridW == 0 && gridOpen) {
+        if (picking()) {
             // the grid widget draws itself
         }
         else if (panel() != null)
@@ -4926,7 +5141,8 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         else
             renderRecipes(g, mouseX, mouseY);
 
-        int statusW = Math.max(48, pw - bottomRightW - 6);
+        int sx = px + bottomLeftW;
+        int statusW = Math.max(48, pw - bottomLeftW - bottomRightW - 6);
         String line = waiting ? "Working..." : status;
 
         if (!line.isEmpty()) {
@@ -4934,11 +5150,23 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             int sy = lines.size() == 1 ? actionBarY + 5 : actionBarY;
 
             for (int i = 0; i < Math.min(2, lines.size()); i++)
-                WorkbenchUi.text(g, font, lines.get(i), px, sy + i * 9,
+                WorkbenchUi.text(g, font, lines.get(i), sx, sy + i * 9,
                         WorkbenchUi.statusColor(line, statusOk), false);
 
-            if (lines.size() > 2 && mouseX >= px && mouseX < px + statusW && mouseY >= actionBarY && mouseY < actionBarY + BAR)
+            if (lines.size() > 2 && mouseX >= sx && mouseX < sx + statusW && mouseY >= actionBarY && mouseY < actionBarY + BAR)
                 drawTip(g, Tip.of(line), mouseX, mouseY);
+        }
+        else if (page) {
+            String foot = footer();
+            String shown = fit(foot, statusW);
+            WorkbenchUi.text(g, font, shown, sx, actionBarY + 5, WorkbenchUi.MUTED);
+
+            if (mouseX >= sx && mouseX < sx + font.width(shown) && mouseY >= actionBarY && mouseY < actionBarY + BAR) {
+                if (tab == TAB_RECIPES)
+                    drawTip(g, recipeLegend(), mouseX, mouseY);
+                else if (!shown.equals(foot))
+                    drawTip(g, Tip.of(foot), mouseX, mouseY);
+            }
         }
 
         if (headerIconX >= 0 && !stack.isEmpty() && FoxKit.POPOVERS.open(this) == null
@@ -4973,21 +5201,68 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             g.drawString(font, name, margin + side, y - 3, theme != null ? theme.accentBlue : 0xFF9EA6BC, false);
         }
 
-        WorkbenchLook.verticalDivider(g, margin + railW + 3, contentTop - 4, height - 6 - (contentTop - 4));
+        if (simpleTab() && !picking())
+            WorkbenchLook.inset(g, panelX, panelY, panelX + panelW, panelY + panelH);
+        else
+            WorkbenchLook.verticalDivider(g, margin + railW + 3, navTop - 4, height - 6 - (navTop - 4));
 
         if (!(gridW == 0 && gridOpen) && panel() != null)
             panel().renderBackground(g);
     }
 
+    /** "Animal Foods, Chicken Food + 3", as many names as fit in {@code w}. */
+    private String tagSummary(JsonArray tags, int w) {
+        if (tags == null || tags.isEmpty())
+            return "It is in no tag.";
+
+        StringBuilder out = new StringBuilder();
+        int n = 0;
+
+        for (JsonElement e : tags) {
+            String name = DataWorkbenchNames.words(DataWorkbenchNames.path(e.getAsString()));
+            String next = n == 0 ? name : out + ", " + name;
+            int rest = tags.size() - n - 1;
+
+            if (n > 0 && font.width(next + (rest > 0 ? " + " + rest : "")) > w)
+                break;
+
+            out = new StringBuilder(next);
+            n++;
+        }
+
+        return out + (n < tags.size() ? " + " + (tags.size() - n) : "");
+    }
+
+    private Tip potTip() {
+        JsonObject b = botany();
+        JsonArray crops = crops();
+        JsonArray soils = b.has("soils") ? b.getAsJsonArray("soils") : new JsonArray();
+        Tip hover = new Tip().title("Botany Pots", 0xFFD080);
+
+        if (b.has("error"))
+            hover.note(str(b, "error", ""), WorkbenchUi.ERROR);
+        else if (crops.isEmpty())
+            hover.note("Crop: none - this item does not grow in a pot. Open the Pot crop page to add one.", 0xFF8080);
+
+        for (JsonElement c : crops)
+            hover.note("Crop: " + str(c.getAsJsonObject(), "id", "?") + "  (" + str(c.getAsJsonObject(), "type", "?") + ")" + fileNote(c.getAsJsonObject()), 0xA0E0A0);
+
+        if (crops.size() > 1)
+            hover.note(crops.size() + " crops match this item; the pot uses only one of them.", 0xFFC060);
+
+        hover.note(soils.isEmpty() ? "Soil: no" : "Soil: " + join(soils), 0xD0D0D0);
+        return hover;
+    }
+
+    private void bigIcon(GuiGraphics g, ItemStack icon, int x, int y, int scale) {
+        g.pose().pushPose();
+        g.pose().translate(x, y, 0);
+        g.pose().scale(scale, scale, 1);
+        g.renderItem(icon, 0, 0);
+        g.pose().popPose();
+    }
+
     private void renderInspect(GuiGraphics g, int mouseX, int mouseY) {
-        inspectLeftW = Math.max(140, (pw - 6) * 46 / 100);
-        int irx = px + inspectLeftW + 6, irw = pw - inspectLeftW - 6;
-
-        // Left well: status summary (Botany Pots, Market) + Item/Block tags.
-        WorkbenchLook.inset(g, px, contentTop, px + inspectLeftW, contentBottom + 2);
-        // Right well: Recipes making & using this item.
-        WorkbenchLook.inset(g, irx, contentTop, irx + irw, contentBottom + 2);
-
         if (data == null) {
             WorkbenchUi.text(g, font, waiting ? "Loading..." : "Nothing inspected yet.", px + 5, contentTop + 5, WorkbenchUi.MUTED, false);
             return;
@@ -4995,6 +5270,121 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
         if (!data.has("item"))
             return;
+
+        if (inspectAll) {
+            renderInspectAll(g, mouseX, mouseY);
+            return;
+        }
+
+        Tip hover = null;
+        int right = px + pw;
+
+        // The one thing that matters most: does it grow in a pot.
+        JsonObject b = botany();
+        int hy = heroY(), hh = heroH();
+        int icon = compact ? 1 : 2;
+        bigIcon(g, stack, px + 4, hy + (hh - 16 * icon) / 2, icon);
+        int tx = px + 16 * icon + 16;
+        int tw = right - tx - (b == null ? 0 : INFO_BUTTON + 12);
+        String head, text;
+        int color;
+
+        if (b == null) {
+            head = "Botany Pots is not installed";
+            text = "Pot crops need the Botany Pots mod.";
+            color = WorkbenchUi.MUTED;
+        }
+        else if (b.has("error")) {
+            head = "Botany Pots error";
+            text = str(b, "error", "");
+            color = WorkbenchUi.ERROR;
+        }
+        else if (crops().isEmpty()) {
+            head = "No pot crop found";
+            text = "Botany Pots cannot grow this item yet.";
+            color = WorkbenchUi.WARN;
+        }
+        else {
+            JsonObject crop = crops().get(0).getAsJsonObject();
+            head = "Grows in a pot";
+            text = (crops().size() > 1 ? crops().size() + " crops match: " : "") + DataWorkbenchNames.recipeName(str(crop, "id", "?")) + fileNote(crop);
+            color = WorkbenchUi.GOOD;
+        }
+
+        WorkbenchUi.text(g, font, fit(head, tw), tx, hy + hh / 2 - 10, color);
+        WorkbenchUi.text(g, font, fit(text, tw), tx, hy + hh / 2 + 2, WorkbenchUi.MUTED);
+
+        if (b != null && mouseX >= px && mouseX < tx + tw && mouseY >= hy && mouseY < hy + hh)
+            hover = potTip();
+
+        List<InfoRow> rows = infoRows();
+        int rh = infoRowH();
+        int textW = pw - 30 - INFO_BUTTON - 14;
+
+        for (int i = 0; i < rows.size(); i++) {
+            int y = infoRowY(i);
+            WorkbenchLook.card(g, px, y, right, y + rh);
+            ItemStack rowIcon;
+            String title, sub;
+            Tip tip = null;
+
+            switch (rows.get(i)) {
+                case TAGS -> {
+                    JsonArray tags = data.getAsJsonArray("tags");
+                    int n = tags == null ? 0 : tags.size();
+                    rowIcon = new ItemStack(net.minecraft.world.item.Items.NAME_TAG);
+                    title = n + (n == 1 ? " item tag" : " item tags");
+                    sub = tagSummary(tags, textW);
+                    tip = new Tip().title(title, 0xFFD080);
+
+                    if (tags != null)
+                        for (JsonElement e : tags)
+                            tip.note(e.getAsString(), 0xD0D0D0);
+                }
+                case RECIPES -> {
+                    rowIcon = new ItemStack(net.minecraft.world.item.Items.CRAFTING_TABLE);
+                    title = "Recipes";
+                    sub = intOr(data, "recipesMakingCount", 0) + " make this item    /    " + intOr(data, "recipesUsingCount", 0) + " use it";
+                }
+                case MARKET -> {
+                    JsonObject mk = marketInfo();
+                    boolean sold = mk.has("sold") && mk.get("sold").getAsBoolean();
+                    rowIcon = new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT);
+                    title = "Market";
+                    sub = sold ? "Sold" + (mk.has("recipe") ? "    /    " + str(mk, "recipe", "") : "")
+                            : "Not sold yet    /    " + catName(str(mk, "category", ""));
+                    tip = new Tip().title("Farming for Blockheads market", 0xFFD080).note(sold ? "Sold" + (mk.has("recipe") ? " by " + str(mk, "recipe", "") : "")
+                            : "Not sold: Add to market puts it in the " + catName(str(mk, "category", "")) + " category.", sold ? 0xA0E0A0 : 0xFFC060);
+                }
+                default -> {
+                    JsonArray soils = b.has("soils") ? b.getAsJsonArray("soils") : new JsonArray();
+                    rowIcon = new ItemStack(net.minecraft.world.item.Items.FLOWER_POT);
+                    title = "Soil";
+                    sub = soils.isEmpty() ? "This item is not a soil." : "Soil: " + join(soils);
+                    tip = potTip();
+                }
+            }
+
+            g.renderItem(rowIcon, px + 7, y + (rh - 16) / 2);
+            WorkbenchUi.text(g, font, fit(title, textW), px + 30, y + rh / 2 - 10, 0xFFFFFF);
+            WorkbenchUi.text(g, font, fit(sub, textW), px + 30, y + rh / 2 + 2, WorkbenchUi.MUTED);
+
+            if (tip != null && mouseX >= px && mouseX < px + 30 + textW && mouseY >= y && mouseY < y + rh)
+                hover = tip;
+        }
+
+        if (hover != null)
+            drawTip(g, hover, mouseX, mouseY);
+    }
+
+    private void renderInspectAll(GuiGraphics g, int mouseX, int mouseY) {
+        inspectLeftW = Math.max(140, (pw - 6) * 46 / 100);
+        int irx = px + inspectLeftW + 6, irw = pw - inspectLeftW - 6;
+
+        // Left well: status summary (Botany Pots, Market) + Item/Block tags.
+        WorkbenchLook.inset(g, px, contentTop, px + inspectLeftW, contentBottom + 2);
+        // Right well: Recipes making & using this item.
+        WorkbenchLook.inset(g, irx, contentTop, irx + irw, contentBottom + 2);
 
         int lx = px + 5, lw = inspectLeftW - 10, ly = contentTop + 4;
         boolean overLeft = mouseX >= px && mouseX < px + inspectLeftW, overRight = mouseX >= irx && mouseX < irx + irw;
@@ -5069,7 +5459,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
             if (overLeft && mouseY >= ly - 25 && mouseY < ly)
                 hover = new Tip().title("Farming for Blockheads market", 0xFFD080).note(sold ? "Sold" + (mk.has("recipe") ? " by " + str(mk, "recipe", "") : "")
-                        : "Not sold: Add to market (bottom right) puts it in the " + catName(str(mk, "category", "")) + " category.", sold ? 0xA0E0A0 : 0xFFC060);
+                        : "Not sold: Add to market (on the summary) puts it in the " + catName(str(mk, "category", "")) + " category.", sold ? 0xA0E0A0 : 0xFFC060);
         }
 
         WorkbenchLook.divider(g, lx, ly, lw);
@@ -5159,158 +5549,150 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     }
 
     private void renderCrop(GuiGraphics g, int mouseX, int mouseY) {
-        JsonObject b = botany();
-
         if (data == null) {
-            WorkbenchUi.text(g, font, waiting ? "Loading..." : "Nothing inspected yet.", px, contentTop, WorkbenchUi.panelMuted(), false);
+            WorkbenchUi.text(g, font, waiting ? "Loading..." : "Nothing inspected yet.", px, contentTop, WorkbenchUi.MUTED);
             return;
         }
 
-        if (b == null || base == null) {
-            WorkbenchUi.text(g, font, "Botany Pots is not installed on the server.", px, contentTop, WorkbenchUi.panelError(), false);
+        if (botany() == null || base == null) {
+            WorkbenchUi.text(g, font, "Botany Pots is not installed on the server.", px, contentTop, WorkbenchUi.ERROR);
             return;
         }
 
-        // Left column: structured crop form.
-        int x = px, y = contentTop + 14 + 5, lab = 42, w = leftW;
-        WorkbenchUi.text(g, font, "Crop settings", x, contentTop + 2, WorkbenchUi.panelTitle(), false);
-        int labelCol = WorkbenchUi.panelText();
-        WorkbenchUi.text(g, font, "Block", x, y, labelCol, false);
-        y += ROW;
-        WorkbenchUi.text(g, font, "Soil", x, y, labelCol, false);
-        y += ROW;
-
-        int numAvail = w - lab;
-        int lightLabW = font.width("Light") + 6;
-        int yieldLabW = font.width("Yield") + 6;
-        int boxSum = Math.max(72, numAvail - lightLabW - yieldLabW - 4);
-        int growW = Math.max(26, boxSum * 38 / 100);
-        int lightW = Math.max(22, boxSum * 28 / 100);
-        int gx = x + lab;
-        int lx = gx + growW + 2 + lightLabW;
-        WorkbenchUi.text(g, font, "Grow s", x, y, labelCol, false);
-        WorkbenchUi.text(g, font, "Light", gx + growW + 4, y, labelCol, false);
-        WorkbenchUi.text(g, font, "Yield", lx + lightW + 4, y, labelCol, false);
-        y += ROW;
-
-        WorkbenchUi.text(g, font, "Drops", x, y, labelCol, false);
-        y += ROW;
-
-        if (drops == Drops.LIST) {
-            WorkbenchUi.text(g, font, "Item", x, y - 5, WorkbenchUi.panelMuted(), false);
-            WorkbenchUi.text(g, font, "Count", x + leftW - 78, y - 5, WorkbenchUi.panelMuted(), false);
-            WorkbenchUi.text(g, font, "Chance", x + leftW - 44, y - 5, WorkbenchUi.panelMuted(), false);
+        if (cropView == CROP_FILES) {
+            renderCropFiles(g);
+            return;
         }
 
-        // Right column: recessed status & harvest preview card.
-        int crx = px + leftW + 8, crw = pw - leftW - 8;
-        WorkbenchLook.inset(g, crx, contentTop, crx + crw, contentBottom + 2);
-        int ix = crx + 5, iw = crw - 10, iy = contentTop + 5;
-        Tip hover = null;
+        if (cropView == CROP_PREVIEW) {
+            renderCropPreview(g, mouseX, mouseY);
+            return;
+        }
 
-        JsonArray crops = crops();
-        boolean existing = !crops.isEmpty();
-        int pillX = tag(g, existing ? "Active crop" : "New crop", crx + crw - 4, iy - 1, existing ? 0x80E080 : 0xFFC060);
-        WorkbenchUi.text(g, font, fit(DataWorkbenchNames.recipeName(writeId.isEmpty() ? stackId() : writeId), pillX - ix - 2), ix, iy + 1, 0xFFFFFF, false);
-        iy += 14;
+        int fx = px + CROP_LABEL;
 
-        // Under the name everything wraps and scrolls together, so no line is lost on a small window.
+        if (cropView == CROP_GROWTH) {
+            WorkbenchUi.text(g, font, "Light level", px, cropRowY(1) + 5, 0xFFFFFF);
+            WorkbenchUi.text(g, font, "Yield", px, cropRowY(2) + 5, 0xFFFFFF);
+            note(g, "The least light the crop needs, and how much it yields for each harvest.", px, cropRowY(3) + 5, pw, WorkbenchUi.MUTED);
+            return;
+        }
+
+        String[] labels = {"Grows into", "Soil", "Grow time", "Drops"};
+
+        for (int i = 0; i < labels.length; i++)
+            WorkbenchUi.text(g, font, labels[i], px, cropRowY(i) + 5, 0xFFFFFF);
+
+        WorkbenchUi.text(g, font, "seconds", fx + 60, cropRowY(2) + 5, WorkbenchUi.MUTED);
+
+        if (drops != Drops.LIST)
+            return;
+
+        int[] c = dropColumns();
+
+        for (int r = 0; r < dropRowCount(); r++) {
+            int y = dropRowY(r);
+
+            if (!dropRows[r][0].isBlank())
+                icon(g, dropRows[r][0], px, y + 1);
+
+            WorkbenchUi.text(g, font, "Count", c[0], y + 5, WorkbenchUi.MUTED);
+            WorkbenchUi.text(g, font, "Chance", c[2], y + 5, WorkbenchUi.MUTED);
+        }
+    }
+
+    private void renderCropFiles(GuiGraphics g) {
+        boolean existing = !crops().isEmpty();
         List<CropRow> rows = new ArrayList<>();
-
-        if (crops.size() > 1)
-            cropText(rows, crops.size() + " crops match this item", WorkbenchUi.WARN, iw);
-
         JsonObject t = currentTarget();
-        String rel = "", why = existing && !writeId.startsWith("foxstweaks:") ? "Saving overrides the mod's file with the same id; Delete file brings it back."
-                : existing ? "" : "No crop yet. Saving adds one.";
+        cropText(rows, "Recipe id: " + (writeId.isEmpty() ? stackId() : writeId), 0xFFFFFF, pw);
 
-        if (!why.isEmpty())
-            cropText(rows, why, existing ? WorkbenchUi.MUTED : WorkbenchUi.WARN, iw);
+        if (crops().size() > 1)
+            cropText(rows, crops().size() + " crops match this item", WorkbenchUi.WARN, pw);
+
+        if (existing && !writeId.startsWith("foxstweaks:"))
+            cropText(rows, "Saving overrides the mod's file with the same id; Delete file brings it back.", WorkbenchUi.MUTED, pw);
+        else if (!existing)
+            cropText(rows, "No crop yet. Saving adds one.", WorkbenchUi.WARN, pw);
 
         if (t != null) {
             ResourceLocation rl = ResourceLocation.tryParse(writeId);
-            rel = rl == null ? "?" : "data/" + rl.getNamespace() + "/recipe/" + rl.getPath() + ".json";
-            cropText(rows, "File: " + rel, WorkbenchUi.ID, iw);
-            cropText(rows, "In: " + str(t, "hint", ""), WorkbenchUi.MUTED, iw);
+            cropText(rows, "File: " + (rl == null ? "?" : "data/" + rl.getNamespace() + "/recipe/" + rl.getPath() + ".json"), WorkbenchUi.ID, pw);
+            cropText(rows, "In: " + str(t, "label", "") + " (" + str(t, "hint", "") + ")", WorkbenchUi.MUTED, pw);
 
             if (fileInTarget())
-                cropText(rows, "A file already exists there.", WorkbenchUi.WARN, iw);
+                cropText(rows, "A file already exists there.", WorkbenchUi.WARN, pw);
         }
 
-        if (drops == Drops.LIST && hiddenDropRows() > 0)
-            cropText(rows, hiddenDropRows() + " more drop row(s) kept but hidden at this GUI scale.", WorkbenchUi.WARN, iw);
-
         if (!data.has("permitted") || !data.get("permitted").getAsBoolean())
-            cropText(rows, "You can look, but saving needs op.", WorkbenchUi.ERROR, iw);
+            cropText(rows, "You can look, but saving needs op.", WorkbenchUi.ERROR, pw);
 
-        int head = rows.size();
-        rows.add(new CropRow("Harvest preview", WorkbenchUi.TITLE, null, 18));
+        int y = contentTop + 24;
+
+        for (CropRow r : rows) {
+            if (y + r.h > contentBottom)
+                break;
+
+            WorkbenchUi.text(g, font, r.text, px, y, r.color);
+            y += r.h + 1;
+        }
+    }
+
+    private void renderCropPreview(GuiGraphics g, int mouseX, int mouseY) {
+        int top = contentTop + 24;
+        WorkbenchUi.text(g, font, fit("Harvest preview" + (previewFor.isEmpty() ? "" : " of " + previewFor), pw - 54), px + 54, contentTop + 5, WorkbenchUi.TITLE);
+        List<CropRow> rows = new ArrayList<>();
 
         if (preview == null)
-            cropText(rows, "Press Drops to preview.", WorkbenchUi.MUTED, iw);
+            cropText(rows, "Loading...", WorkbenchUi.MUTED, pw);
         else if (preview.isEmpty())
-            cropText(rows, "No drops: switch Drops to Item list.", WorkbenchUi.ERROR, iw);
-        else
+            cropText(rows, "No drops: switch Drops to Item list.", WorkbenchUi.ERROR, pw);
+        else {
+            cropText(rows, "Average of 20 harvests, no tool.", WorkbenchUi.MUTED, pw);
+
             for (JsonElement e : preview) {
                 JsonObject d = e.getAsJsonObject();
 
                 if (d.has("error"))
-                    cropText(rows, "Error: " + str(d, "error", ""), WorkbenchUi.ERROR, iw);
+                    cropText(rows, "Error: " + str(d, "error", ""), WorkbenchUi.ERROR, pw);
                 else
                     rows.add(new CropRow("", 0, d, 18));
             }
+        }
 
         // The last start from which everything to the end fits.
-        int room = contentBottom - 1 - iy, last = rows.size();
+        int room = contentBottom - top, last = rows.size();
 
         for (int h = 0; last > 0 && h + rows.get(last - 1).h <= room; last--)
             h += rows.get(last - 1).h;
 
         infoScroll = Math.max(0, Math.min(infoScroll, last));
+        int y = top;
+        Tip hover = null;
 
-        for (int i = infoScroll; i < rows.size() && iy + rows.get(i).h <= contentBottom - 1; i++) {
+        for (int i = infoScroll; i < rows.size() && y + rows.get(i).h <= contentBottom; i++) {
             CropRow r = rows.get(i);
-            boolean over = mouseX >= crx && mouseX < crx + crw && mouseY >= iy && mouseY < iy + r.h;
 
-            if (i == head) {
-                WorkbenchLook.divider(g, ix, iy + 1, iw);
-                WorkbenchUi.text(g, font, r.text, ix, iy + 6, r.color, false);
-            }
-            else if (r.drop != null) {
+            if (r.drop != null) {
                 String itemId = str(r.drop, "item", "?");
                 String qty = String.format(Locale.ROOT, "%.2fx", r.drop.get("avg").getAsDouble());
-                int qw = font.width(qty);
-                icon(g, itemId, ix, iy + 1);
-                WorkbenchUi.text(g, font, fit(DataWorkbenchNames.itemName(itemId), iw - qw - 24), ix + 20, iy + 5, 0xFFFFFF, false);
-                WorkbenchUi.text(g, font, qty, ix + iw - qw, iy + 5, WorkbenchUi.GOOD, false);
+                icon(g, itemId, px, y + 1);
+                WorkbenchUi.text(g, font, fit(DataWorkbenchNames.itemName(itemId), pw - font.width(qty) - 26), px + 20, y + 5, 0xFFFFFF);
+                WorkbenchUi.text(g, font, qty, px + pw - font.width(qty) - 2, y + 5, WorkbenchUi.GOOD);
 
-                if (over)
+                if (mouseX >= px && mouseX < px + pw && mouseY >= y && mouseY < y + r.h)
                     hover = new Tip().title(DataWorkbenchNames.itemName(itemId), 0xFFFFFF).field("Average", qty).id(itemId);
             }
             else
-                WorkbenchUi.text(g, font, r.text, ix, iy, r.color, false);
+                WorkbenchUi.text(g, font, r.text, px, y, r.color);
 
-            if (over && hover == null)
-                hover = i < head ? new Tip().title(existing ? "Editing existing crop" : "New crop", existing ? 0x80E080 : 0xFFC060)
-                        .field("Recipe id", writeId)
-                        .field("File", rel)
-                        .field("Output", t == null ? "" : str(t, "label", "") + " (" + str(t, "hint", "") + ")")
-                        .note(why, WorkbenchUi.MUTED)
-                        : preview == null ? null : new Tip().title("Drops of " + (previewFor.isEmpty() ? "the block" : previewFor), 0xFFD080)
-                                .note("Average of 20 harvests, no tool.", WorkbenchUi.MUTED);
-
-            iy += r.h;
-        }
-
-        if (last > 0) {
-            int track = contentBottom - contentTop - 16, bar = Math.max(8, track * (rows.size() - last) / rows.size());
-            int at = contentTop + 16 + (track - bar) * infoScroll / last;
-            WorkbenchUi.fill(g, crx + crw - 3, at, crx + crw - 1, at + bar, 0xA0FFFFFF);
+            y += r.h;
         }
 
         if (hover != null)
             drawTip(g, hover, mouseX, mouseY);
     }
+
 
     /** One line of the Pot crop page's card, or one drop. */
     private record CropRow(String text, int color, JsonObject drop, int h) {
@@ -5369,13 +5751,13 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         if (context != null && context.isMouseOver(mouseX, mouseY))
             return context.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 
-        if (gridW == 0 && gridOpen)
+        if (picking())
             return false;
 
         if (panel() != null)
             return panel().mouseScrolled(mouseX, mouseY, scrollY) || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 
-        if (tab == TAB_INSPECT) {
+        if (tab == TAB_INSPECT && inspectAll) {
             if (mouseX >= px + inspectLeftW + 3)
                 inspectScrollR = Math.max(0, inspectScrollR - (int) Math.signum(scrollY) * 3);
             else
@@ -5404,7 +5786,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         }
 
         if (tab == TAB_BROKEN) {
-            if (bSelected.isEmpty() || mouseY < bListBottom + 12)
+            if (bSelected.isEmpty() || mouseY < bListBottom + 4)
                 bScroll = Math.max(0, bScroll - (int) Math.signum(scrollY) * 3);
             else
                 bDetailScroll = Math.max(0, bDetailScroll - (int) Math.signum(scrollY) * 2);
@@ -5413,7 +5795,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         }
 
         if (tab == TAB_RECIPES) {
-            if (mouseX < listX + listW + 4) {
+            if (!recipeCode && mouseX < listX + listW + 4) {
                 listScroll -= (int) Math.signum(scrollY) * 3;
                 return true;
             }
@@ -5421,7 +5803,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
         }
 
-        if (mouseX > px + leftW) {
+        if (tab == TAB_CROP && cropView == CROP_PREVIEW) {
             infoScroll -= (int) Math.signum(scrollY) * 2;
             return true;
         }
@@ -5431,13 +5813,13 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (gridW == 0 && gridOpen)
+        if (picking())
             return super.mouseClicked(mouseX, mouseY, button);
 
         if (panel() != null && panel().mouseClicked(mouseX, mouseY, button))
             return true;
 
-        if (tab == TAB_RECIPES && button == 0 && clickList(mouseX, mouseY))
+        if (tab == TAB_RECIPES && !recipeCode && button == 0 && clickList(mouseX, mouseY))
             return true;
 
         if (tab == TAB_MISSING && button == 0 && clickMissing(mouseX, mouseY))
@@ -5458,7 +5840,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     // ---- the frame: sidebar, item grid, tab, context ----
 
     private final int margin = 6;
-    private int titleW, railW, gridX, gridW, ctxX, ctxW;
+    private int railW, gridX, gridW, ctxX, ctxW;
     private static boolean gridOpen;
     private static boolean gridSearchFocus;
     private WorkbenchItemGrid grid;
@@ -5540,18 +5922,20 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     private void layout() {
         top = 7;
         contentTop = top + 25;
+        navTop = contentTop;
         bodyTop = contentTop + BAR + 3;
         actionBarY = height - 25;
         // Rows end here; the wells around them 2 px lower, clear of the bottom bar's line.
         contentBottom = actionBarY - 8;
         // Wide enough for the longest page name: 82 where there is room to spare, no more than it needs on a small screen.
-        int names = Math.max(font.width("Search"), navs().stream().mapToInt(n -> font.width(n.name())).max().orElse(0));
+        int names = navs().stream().mapToInt(n -> font.width(n.name())).max().orElse(0);
         int fitted = WorkbenchNavButton.TEXT_X + names + WorkbenchNavButton.TEXT_END;
         railW = width < 700 ? fitted : Math.max(82, fitted);
         int x = margin + railW + 9;
         int room = width - margin - x;
         int want = Math.max(100, Math.min(240, (int) (room * 0.26F)));
-        gridW = room - want - 6 >= 440 ? want : room - 446 >= 100 ? room - 446 : 0;
+        // A simplified page has no item column: "Pick item" shows the grid in its place.
+        gridW = simpleTab() ? 0 : room - want - 6 >= 440 ? want : room - 446 >= 100 ? room - 446 : 0;
         gridX = x;
 
         if (gridW > 0) {
@@ -5566,49 +5950,196 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         lx = px + 2;
         lw = pw - 4;
         ctxX = px + pw + 6;
-        titleW = Math.max(40, Math.min(150, width / 5));
     }
 
-    private String pageTitle() {
-        if (gridW == 0 && gridOpen)
-            return "Search";
+    /** The pages laid out as one panel with a title: all but Missing and the plug-in panels. */
+    private boolean simpleTab() {
+        return tab < TAB_PANELS && tab != TAB_MISSING;
+    }
 
-        if (panel() != null)
-            return panel().label();
+    /** Whether the item grid covers the page ("Pick item"). */
+    private boolean picking() {
+        return gridW == 0 && gridOpen;
+    }
+
+    /** Puts the page in its panel: the page's own widgets are placed inside {@code px..px+pw}, {@code contentTop..actionBarY}. */
+    private void pageFrame() {
+        compact = height < 330;
+        panelX = px;
+        panelY = navTop - 1;
+        panelW = pw;
+        panelH = height - 7 - panelY;
+        px = panelX + 9;
+        pw = panelW - 18;
+        lx = px + 2;
+        lw = pw - 4;
+        contentTop = panelY + (compact ? 22 : 40);
+        bodyTop = contentTop + BAR + 3;
+        actionBarY = panelY + panelH - (compact ? 21 : 24);
+        contentBottom = actionBarY - (compact ? 5 : 7);
+    }
+
+    private String pageHeading() {
+        String name = stack.isEmpty() ? "no item" : stack.getHoverName().getString();
 
         return switch (tab) {
-            case TAB_INSPECT -> "Inspect";
-            case TAB_CROP -> "Pot crop";
-            case TAB_RECIPES -> "Recipes";
-            case TAB_TAGS -> "Tags";
-            case TAB_MARKET -> "Market";
-            case TAB_MISSING -> "Missing";
-            case TAB_BROKEN -> "Broken";
-            default -> "Data Workbench";
+            case TAB_INSPECT -> "Inspect  /  " + name;
+            case TAB_CROP -> "Pot crop  /  " + name;
+            case TAB_RECIPES -> "Recipes  /  " + (mode.equals("item") ? name : List.of(MODES).indexOf(mode) > 1 ? MODE_LABELS[List.of(MODES).indexOf(mode)] : "All recipes");
+            case TAB_TAGS -> "Tags  /  " + (tgItemMode ? name : "All tags");
+            case TAB_MARKET -> "Market  /  " + (mkSold() ? "Sold " : marketMode.equals("all") ? "All " : "Unsold ") + (mkAny() ? "items" : "plants");
+            default -> "Broken recipes";
         };
     }
 
-    private String pageSubtitle() {
-        if (gridW == 0 && gridOpen)
-            return "Browse & pick any item";
-
-        if (panel() != null && panel().id().equals("trades"))
-            return "Villager & trader offers";
-
+    private String pageSub() {
         return switch (tab) {
-            case TAB_MARKET -> "Farming for Blockheads";
-            case TAB_MISSING -> "Plants missing pot crops";
-            case TAB_BROKEN -> "Recipe files failing to load";
-            default -> "";
+            case TAB_INSPECT -> stack.isEmpty() ? "Hold an item, pick one, or paste its id above."
+                    : DataWorkbenchNames.mod(DataWorkbenchNames.namespace(stackId())) + "    " + stackId();
+            case TAB_CROP -> data == null || base == null ? "Botany Pots crop of the item."
+                    : crops().isEmpty() ? "New crop  -  Save to let Botany Pots grow this item." : "Active crop  -  Save to change how it grows.";
+            case TAB_RECIPES -> "Select a recipe to see what changed and edit its ingredients.";
+            case TAB_TAGS -> "Choose a tag to check its members or add matching items.";
+            case TAB_MARKET -> market == null || market.has("error") ? "The Farming for Blockheads market."
+                    : mkSold() ? "What the Farming for Blockheads market sells."
+                    : marketAddCount() + " items can be added to the Farming for Blockheads market.";
+            default -> "Check recipe errors after a pack change or reload.";
         };
+    }
+
+    private void renderTitle(GuiGraphics g, int mouseX, int mouseY) {
+        String head = pageHeading(), sub = pageSub();
+        String shownHead = fit(head, pw), shownSub = fit(sub, pw);
+        int hy = panelY + (compact ? 7 : 8);
+        WorkbenchUi.text(g, font, shownHead, px, hy, 0xFFFFFF);
+
+        if (!compact)
+            WorkbenchUi.text(g, font, shownSub, px, panelY + 20, WorkbenchUi.MUTED);
+
+        WorkbenchLook.divider(g, px, panelY + (compact ? 18 : 33), pw);
+
+        if (mouseX >= px && mouseX < px + pw && mouseY >= hy && mouseY < panelY + (compact ? 17 : 30)
+                && (!shownHead.equals(head) || !compact && !shownSub.equals(sub)))
+            drawTip(g, Tip.of(head + " - " + sub), mouseX, mouseY);
+    }
+
+    /** What the status line says while there is nothing to report. */
+    private String footer() {
+        switch (tab) {
+            case TAB_INSPECT:
+                return inspectAll ? "" : "Pick an item or paste its ID above.";
+            case TAB_RECIPES: {
+                JsonArray rows = listRows();
+
+                if (recipeCode || rows.isEmpty())
+                    return "";
+
+                int total = recipeList.get("total").getAsInt(), changed = 0;
+
+                for (JsonElement e : rows)
+                    if (!"file".equals(str(e.getAsJsonObject(), "origin", "file")) || e.getAsJsonObject().has("edited"))
+                        changed++;
+
+                return rows.size() + (total > rows.size() ? " of " + total : "") + (total == 1 ? " recipe" : " recipes") + "  /  " + changed + " changed  (?)";
+            }
+            case TAB_MARKET: {
+                if (market == null)
+                    return "";
+
+                int shown = marketRows().size(), total = market.has("total") ? market.get("total").getAsInt() : 0;
+                String more = shown > marketVisible() ? "  /  Scroll for more" : "";
+
+                // Any scope stops at 1000 rows: say so instead of leaving a list that just ends.
+                if (mkAny() && market.has("rows") && market.getAsJsonArray("rows").size() < total && mkLimit >= 1000)
+                    more = "  /  Refine your search";
+
+                return shown == 0 ? total + " in all" : (mkScroll + 1) + "-" + Math.min(shown, mkScroll + marketVisible()) + " of " + shown
+                        + (total > shown ? " (" + total + " in all)" : "") + more;
+            }
+            case TAB_BROKEN: {
+                if (broken == null)
+                    return "";
+
+                int total = broken.has("total") ? broken.get("total").getAsInt() : 0;
+                int fixable = broken.has("fixable") ? broken.get("fixable").getAsInt() : 0;
+                int shown = brokenRows().size();
+                return total + " errors  /  " + fixable + " suggested fixes" + (shown < total ? "  /  " + shown + " shown" : "");
+            }
+            default:
+                return "";
+        }
+    }
+
+    // ---- small builders ----
+
+    private static net.minecraft.client.gui.components.Tooltip tooltip(String text) {
+        return net.minecraft.client.gui.components.Tooltip.create(Component.literal(text));
+    }
+
+    private Button button(String label, int x, int y, int w, String tip, Runnable action) {
+        Button b = Button.builder(Component.literal(fit(label, w - 6)), p -> action.run()).bounds(x, y, w, BAR).build();
+
+        if (tip != null)
+            b.setTooltip(tooltip(tip));
+
+        return addRenderableWidget(b);
+    }
+
+    /** A button showing the current value; pressing it lists every value under it. */
+    private Button dropdown(int x, int y, int w, String label, String tip, List<String> values, int selected, java.util.function.IntConsumer pick) {
+        Button b = Button.builder(Component.literal(fit(label, w - 6 - WorkbenchLook.CYCLE_W)), p -> openMenu(p, values, selected, pick))
+                .bounds(x, y, w, BAR).build();
+
+        if (tip != null)
+            b.setTooltip(tooltip(tip));
+
+        WorkbenchLook.dropdown(b);
+        return addRenderableWidget(b);
+    }
+
+    private void openMenu(Button anchor, List<String> values, int selected, java.util.function.IntConsumer pick) {
+        int w = anchor.getWidth() - 12;
+
+        for (String v : values)
+            w = Math.max(w, font.width(v) + 16);
+
+        w = Math.min(w, width - 40);
+        menu = new io.github.watdafawx.foxui.KitPopover(WorkbenchLook::theme, w, 0).maxContentHeight(Math.max(60, height / 2))
+                .attach(FoxKit.POPOVERS, this);
+
+        for (int i = 0; i < values.size(); i++) {
+            int at = i;
+            menu.addMenuItem(Component.literal(fit(values.get(i), w - 8)), () -> pick.accept(at)).setSelected(i == selected);
+        }
+
+        menu.toggle(anchor, io.github.watdafawx.foxui.KitPopover.Side.BELOW, width, height);
+    }
+
+    /** The "where is it written" dropdown of a page. */
+    private Button outputDropdown(int x, int y, int w, JsonArray targets, JsonObject current, String tip, java.util.function.IntConsumer pick) {
+        List<String> values = new ArrayList<>();
+        int selected = 0;
+
+        for (int i = 0; i < targets.size(); i++) {
+            JsonObject t = targets.get(i).getAsJsonObject();
+            values.add(str(t, "label", "?"));
+
+            if (t == current)
+                selected = i;
+        }
+
+        Button b = dropdown(x, y, w, current == null ? "-" : str(current, "label", "?"), tip, values, selected, pick);
+        b.active = targets.size() > 1;
+        return b;
     }
 
     private KitDisplayMenu display;
 
     private void initHeader() {
-        int autoW = Math.max(44, font.width("Auto: off") + 8);
-        int relW = Math.max(44, font.width("Reload*") + 8);
-        int right = width - margin - 2;
+        int autoW = font.width("Auto: off") + 8;
+        int relW = font.width("Reload*") + 8;
+        int optW = font.width("Options") + 8;
+        int right = width - margin;
 
         // Global controls: always in one fixed place at top-right on every page.
         display = new KitDisplayMenu(FoxKit.POPOVERS, FoxKit.PREFS, this, WorkbenchLook::theme, mode -> {
@@ -5620,13 +6151,15 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             display.keepOpenOnRebuild();
             rebuildWidgets();
         });
-        addRenderableWidget(display.trigger(right - 18, top, 18));
-        right -= 20;
+        // The display menu's own trigger is a cog; it stays off screen and only anchors the menu under our labelled button.
+        display.trigger(right - optW, top, BAR).setWidth(optW);
+        button("Options", right - optW, top, optW, "Theme, look and GUI scale. Ctrl+click flips light and dark, Shift+click steps the GUI scale.",
+                () -> display.press(hasControlDown(), hasShiftDown()));
+        right -= optW + 2;
 
         reloadButton = Button.builder(unreloaded ? Component.literal("Reload*").withStyle(ChatFormatting.GOLD) : Component.literal("Reload"), b -> reloadNow())
-                .bounds(right - relW, top, relW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-                        "Reload data packs and KubeJS scripts now, like /reload. * = saved changes are waiting for it.")))
+                .bounds(right - relW, top, relW, BAR)
+                .tooltip(tooltip("Reload data packs and KubeJS scripts now, like /reload. * = saved changes are waiting for it."))
                 .build();
         reloadButton.active = !waiting;
         right -= relW + 2;
@@ -5637,48 +6170,55 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
                     else
                         setStatus(autoReload ? "Every change now reloads by itself." : "Changes now wait: press Reload (or run /reload) when you are done.", true);
                     rebuildWidgets();
-                }).bounds(right - autoW, top, autoW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-                        "On: reload after every change. Off: save several changes, then press Reload once (a reload takes a while in a big pack).")))
+                }).bounds(right - autoW, top, autoW, BAR)
+                .tooltip(tooltip("On: reload after every change. Off: save several changes, then press Reload once (a reload takes a while in a big pack)."))
                 .build();
         right -= autoW;
         globalLeft = right;
         addRenderableWidget(auto);
         addRenderableWidget(reloadButton);
 
-        // The item picker is on every page. Short of room the subtitle goes: it is only a repeat of the sidebar's tooltip.
-        int heldW = 30;
-        int inspW = 44;
-        int titleEnd = px + font.width(pageTitle()) + 8;
-        int subW = pageSubtitle().isEmpty() ? 0 : font.width("·  " + pageSubtitle()) + 6;
-        boolean both = globalLeft - 7 - heldW - inspW - 4 - 20 - titleEnd - subW >= 100;
-        headerSub = both;
+        // The item controls are on every page: the picked item, its id, and the three ways to change it.
+        int inspW = font.width("Inspect") + 8;
+        int pickW = font.width("Pick item") + 8;
+        int heldW = font.width("Held") + 8;
+        headerIconX = margin + 2;
+        int room = globalLeft - 8 - headerIconX - 20 - inspW - pickW - heldW - 6;
+        int nameW = stack.isEmpty() ? 0 : Math.min(100, font.width(stack.getHoverName().getString()));
+        headerNameW = nameW > 0 && room - nameW - 6 >= 90 ? nameW : 0;
+        int boxLeft = headerIconX + 20 + (headerNameW > 0 ? headerNameW + 6 : 0);
+        int boxW = Math.max(54, Math.min(220, room - (headerNameW > 0 ? headerNameW + 6 : 0)));
+        int x = boxLeft + boxW + 2;
 
-        if (both)
-            titleEnd += subW;
-
-        headerIconX = titleEnd;
-        int boxLeft = headerIconX + 20;
-        int maxBoxW = globalLeft - 7 - heldW - 2 - inspW - 2 - boxLeft;
-        int boxW = Math.max(54, Math.min(220, maxBoxW));
-        int inspX = boxLeft + boxW + 2;
-        int heldX = inspX + inspW + 2;
-
-        EditBox item = new KitEditBox(WorkbenchLook::theme, font, boxLeft, top, boxW, 18, Component.literal("Item id"));
+        EditBox item = new KitEditBox(WorkbenchLook::theme, font, boxLeft, top, boxW, BAR, Component.literal("Item id"));
         item.setMaxLength(200);
         item.setValue(itemField);
         item.moveCursorToStart(false);
         item.setHint(Component.literal("item id, e.g. minecraft:wheat_seeds"));
         item.setResponder(v -> itemField = v);
-        Button inspect = Button.builder(Component.literal("Inspect"), b -> inspectTyped()).bounds(inspX, top, inspW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Inspect the typed item id")))
-                .build();
-        Button held = Button.builder(Component.literal("Held"), b -> useHeld()).bounds(heldX, top, heldW, 18)
-                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Inspect the item in your hand")))
-                .build();
         addRenderableWidget(item);
-        addRenderableWidget(inspect);
-        addRenderableWidget(held);
+        button("Inspect", x, top, inspW, "Inspect the typed item id", this::inspectTyped);
+        x += inspW + 2;
+        Button pick = button("Pick item", x, top, pickW, "Search every item by name, @mod or #tag. Press again to go back.", this::pickClicked);
+
+        if (picking())
+            WorkbenchLook.primary(pick);
+
+        x += pickW + 2;
+        button("Held", x, top, heldW, "Inspect the item in your hand", this::useHeld);
+    }
+
+    /** "Pick item": the item grid over the page, or into its search box where the page has the grid beside it. */
+    private void pickClicked() {
+        if (gridW > 0) {
+            if (gridSearch != null)
+                setFocused(gridSearch);
+
+            return;
+        }
+
+        gridOpen = !gridOpen;
+        rebuildWidgets();
     }
 
     private record Nav(String group, int tab, String name, String tip) {
@@ -5715,27 +6255,18 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
     private void initSidebar() {
         List<Nav> navs = navs();
-        boolean items = gridW == 0;
         // Nothing is under the sidebar here: it has the height down to the frame.
-        int free = height - 9 - (contentTop - 2);
+        int free = height - 9 - (navTop - 2);
         int groups = (int) navs.stream().map(Nav::group).distinct().count();
-        int count = navs.size() + (items ? 1 : 0);
+        int count = navs.size();
         int headH = Math.min(20, Math.max(13, (free - count * 14) / groups));
 
         if ((free - groups * headH) / count < 11)
             headH = 5;
 
         int rowH = Math.min(19, (free - groups * headH) / count);
-        int y = contentTop - 2;
+        int y = navTop - 2;
         navHeads.clear();
-
-        if (items) {
-            addRenderableWidget(new WorkbenchNavButton(margin, y, railW, rowH, "Search", "Search every item", gridOpen, b -> {
-                gridOpen = !gridOpen;
-                rebuildWidgets();
-            }));
-            y += rowH;
-        }
 
         String group = "";
 
@@ -5749,7 +6280,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             }
 
             addRenderableWidget(new WorkbenchNavButton(margin, y, railW, rowH, n.name(), n.tip(),
-                    tab == n.tab() && !(items && gridOpen), b -> setTab(n.tab())));
+                    tab == n.tab() && !picking(), b -> setTab(n.tab())));
             y += rowH;
         }
     }
@@ -5864,7 +6395,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     }
 
     private void batchTag() {
-        if (tab != TAB_TAGS || gridOpen) {
+        if (tab != TAB_TAGS) {
             setTab(TAB_TAGS);
             setStatus("Pick or type the tag, then press Add " + WorkbenchItemGrid.SELECTED.size() + " under the item grid.", true);
             return;
@@ -6182,8 +6713,41 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
     /** Clicks the cog through the real click path. */
     public void devClickGear() {
-        var cog = display.devTrigger();
-        FoxKit.POPOVERS.click(this, cog.getX() + cog.getWidth() / 2.0, cog.getY() + cog.getHeight() / 2.0);
+        for (var child : children())
+            if (child instanceof Button b && b.getMessage().getString().equals("Options")) {
+                FoxKit.POPOVERS.click(this, b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0);
+                return;
+            }
+    }
+
+    /** Presses "Pick item" in the header. */
+    public void devPickItem() {
+        pickClicked();
+    }
+
+    /** Presses the row of the open dropdown with this label; false when no dropdown is open or it has no such row. */
+    public boolean devMenuPick(String label) {
+        if (menu == null || !menu.isOpen())
+            return false;
+
+        for (var w : menu.childWidgets())
+            if (w instanceof io.github.watdafawx.foxui.KitButton b && b.getMessage().getString().equals(label)) {
+                b.onPress();
+                return true;
+            }
+
+        return false;
+    }
+
+    /** Every page's second views, by the button a player presses. */
+    public boolean devPress(String label) {
+        for (var child : children())
+            if (child instanceof Button b && b.active && b.getMessage().getString().equals(label)) {
+                b.onPress();
+                return true;
+            }
+
+        return false;
     }
 
     private static int devMouseX = -1, devMouseY = -1;
@@ -6789,6 +7353,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         itemField = itemId;
         tgItemMode = true;
         tgSuggest = true;
+        tgNaming = false;
         tgTag = "";
         tgResetSmart();
         itemChanged();
@@ -6867,6 +7432,10 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
     /** Presses the Pick for me button. */
     public boolean devTagPickClick() {
+        // The button lives on the naming view.
+        if (tgPickBtn == null)
+            devPress("Names & IDs");
+
         if (tgPickBtn == null || !tgPickBtn.active)
             return false;
 
@@ -6924,7 +7493,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         if (font.width(tgLiveShown) > tgRw)
             out.add("live line wider than the pane");
 
-        if (tgPickBtn != null && tgPickBtn.getY() + tgPickBtn.getHeight() > contentTop + TG_LIVE_Y)
+        if (tgPickBtn != null && tgPickBtn.getY() + tgPickBtn.getHeight() > tgLiveY)
             out.add("target row runs into the live line");
 
         return out;
@@ -6939,6 +7508,8 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
     /** By tag with this tag open (members view), as a click on its row does. */
     public void devTagOpen(String tag) {
+        tgNaming = false;
+        tgSuggest = false;
         tgItemMode = false;
         tgChecked.clear();
         selectTag(tag);
@@ -6950,6 +7521,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
         itemField = itemId;
         tgItemMode = true;
         tgSuggest = true;
+        tgNaming = false;
         tgTag = target;
         itemChanged();
         requestTagDetail();
@@ -6979,11 +7551,10 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     }
 
     public void devTagToggleRegistry() {
-        for (var c : children())
-            if (c instanceof Button b && (b.getMessage().getString().equals("Items") || b.getMessage().getString().equals("Blocks"))) {
-                b.onPress();
-                return;
-            }
+        String now = devTagRegistryLabel();
+
+        if (now != null && devPress(now))
+            devMenuPick(now.equals("Items") ? "Blocks" : "Items");
     }
 
     public String devTagReplaceLabel() {
@@ -7009,6 +7580,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
     }
 
     public void devTagView(boolean suggest) {
+        tgNaming = false;
         tgSuggest = suggest;
         tgRScroll = 0;
         rebuildWidgets();
@@ -7060,7 +7632,7 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
 
     /** Clicks the row's own Add / Remove button in the right list (needs the matching view); false when the item is not listed. */
     public boolean devTagRowButton(String item) {
-        List<JsonObject> rows = tgRows(tgSuggest ? "suggestions" : "members");
+        List<JsonObject> rows = tgShownRows();
 
         for (int i = 0; i < rows.size(); i++)
             if (str(rows.get(i), "item", "").equals(item)) {
@@ -7170,7 +7742,8 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             }
         }
 
-        if (tab == TAB_CROP && contentTop + 14 + (drops == Drops.LIST ? DROP_HEAD + ROW * (4 + shownDropRows()) : ROW * 4) > contentBottom + 2)
+        if (tab == TAB_CROP && cropView == CROP_MAIN && !picking() && base != null
+                && (drops == Drops.LIST ? dropRowY(dropRowCount()) : cropRowY(4)) + BAR > contentBottom + 2)
             out.add("crop form taller than the screen");
 
         if (display != null && display.popover.isOpen()) {
@@ -7178,6 +7751,9 @@ public class DataWorkbenchScreen extends Screen implements KitScaled {
             if (pop.getX() < 0 || pop.getY() < 0 || pop.getX() + pop.getWidth() > width || pop.getY() + pop.getHeight() > height)
                 out.add("display popover off screen");
         }
+
+        if (menu != null && menu.isOpen() && (menu.getX() < 0 || menu.getY() < 0 || menu.getX() + menu.getWidth() > width || menu.getY() + menu.getHeight() > height))
+            out.add("dropdown off screen");
 
         return out;
     }
